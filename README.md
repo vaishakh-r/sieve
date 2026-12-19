@@ -1,0 +1,123 @@
+# Sieve
+
+A modern HTTP/HTTPS debugging proxy for macOS, built for mobile developers and QA. It does what Charles does, with fixes for the parts that slow you down:
+
+| Charles pain point | Sieve |
+| --- | --- |
+| Clunky interface, weak filtering | One filter bar with a small query language (`status:4xx host:*.api.com gql:GetUser -type:image`), one-click method/status/type chips, host and GraphQL-operation sidebar, saved filters, regex anywhere |
+| Can't target a URL by regex easily | Every rule matches the URL by **Contains / Wildcard / Regex / Exact**, with a live tester that shows which captured requests match as you type |
+| Editing REST responses is fiddly | **Mock** (never hits the server) or **Modify** a live response: status, headers, and body by JSON merge, find & replace (regex), or full replace. "Create rule" from any request pre-fills everything |
+| GraphQL calls all look like `POST /graphql` | Operation name and type are detected (JSON, batched arrays, GET, persisted queries) and shown in the list. Rules can match an operation by exact name or regex and query/mutation/subscription, and patch only that operation inside a batched response, or rewrite its variables |
+| Picking a status code means typing it | Status picker on every rule: 2xx/3xx/4xx/5xx buttons with names, plus custom codes, a "keep original" option and a delay slider |
+| Simulator/emulator setup is manual | **Devices & Setup**: one click for a booted iOS Simulator (installs + trusts the CA, routes through the proxy) and for an Android emulator (`adb reverse`, device proxy, and the CA installed as a *system* certificate so every app trusts it) |
+
+![Traffic](docs/screenshots/traffic.png)
+
+## Run it
+
+Requires Node.js 20+ on macOS (Apple Silicon or Intel).
+
+```bash
+npm install
+npm start            # builds and launches the app
+npm run dist:mac     # builds release/Sieve-<version>.dmg (unsigned)
+```
+
+The app is not code-signed yet. If macOS blocks the built `.app`, run `xattr -cr /Applications/Sieve.app` once.
+
+Sieve listens on port **9090** by default (change it in Devices & Setup). The root certificate is generated on first launch and stored in `~/Library/Application Support/Sieve/ca/`. It never leaves your machine.
+
+## Using it
+
+### Filter bar
+
+Type plain text to match URL, method or GraphQL operation. Combine tokens (they are AND-ed), prefix with `-` to exclude:
+
+| Token | Meaning |
+| --- | --- |
+| `/users\/\d+$/` | regex on the full URL |
+| `host:*.example.com` `host:/^api/` | wildcard or regex host |
+| `path:/v2/` | path contains (or `/regex/`) |
+| `method:POST,PUT` | any of these methods |
+| `status:4xx` `status:500-599` `status:>=400` | status class, range, comparison |
+| `gql:GetUser` `gql:/^Update/` `gql:*` | GraphQL operation name; `gql:*` = any GraphQL |
+| `gqltype:mutation` | GraphQL operation type |
+| `type:json,image` | json html image js css xml font media graphql ws |
+| `header:x-trace-id` `header:authorization=Bearer` | header present / contains |
+| `body:"user_id"` `reqbody:` `resbody:` | body contains (or `/regex/`) |
+| `size:>100kb` `duration:>800` | response size, time in ms |
+| `is:error` `is:mocked` `is:modified` `is:pending` | state |
+
+Keyboard: ⌘F focus filter, Esc clear, ↑/↓ move through requests, ⌘K clear session, ⌘R pause recording, ⌘N new rule, ⌘D devices.
+
+### Rules
+
+Select a request and choose **Create rule**. For a GraphQL request you get operation-scoped options ("Mock this operation's response", "Modify this operation's request / variables"…). Rules run top to bottom:
+
+1. All matching **Modify request** rules (URL rewrite, headers, body, GraphQL variables)
+2. The first matching **Mock** or **Block** rule answers without calling the server
+3. Otherwise the request is forwarded and all matching **Modify response** rules are applied in order
+
+Compressed responses (gzip, deflate, brotli) are decoded before editing. Rules can be exported and imported as JSON (File menu) to share with your team.
+
+![Rule editor](docs/screenshots/rule-editor.png)
+
+### iOS Simulator
+
+Boot a simulator, open **Devices & Setup**, click **Set up**. Sieve runs `xcrun simctl keychain <udid> add-root-cert` and turns on the macOS system proxy (simulators share the Mac's network stack). Turning the system proxy off happens automatically when you quit Sieve.
+
+### Android emulator
+
+Start an emulator, open **Devices & Setup**, click **Set up**. Sieve:
+
+1. runs `adb reverse tcp:9090 tcp:9090` and sets the device's global HTTP proxy to `127.0.0.1:9090`;
+2. if the image allows `adb root` (any "Google APIs" image, i.e. without Play Store), installs the CA as a **system** certificate in a tmpfs overlay, including the Android 14+ Conscrypt APEX store, so all apps trust it without code changes. This lasts until the emulator reboots; click Set up again after a reboot.
+3. on Play Store images (no root), copies the certificate to `Downloads/sieve-ca.crt` and opens Security settings so you can install it as a user CA.
+
+Apps only trust **user** CAs if they opt in. Add this to your debug build:
+
+```xml
+<!-- res/xml/network_security_config.xml -->
+<network-security-config>
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="user" />
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>
+```
+
+and `android:networkSecurityConfig="@xml/network_security_config"` on `<application>`.
+
+**Remove proxy** clears the device proxy and the `adb reverse` mapping.
+
+### Physical phones
+
+Set the phone's Wi-Fi proxy to your Mac's IP and port 9090, then open `http://<mac-ip>:9090/ssl` on the phone to download the certificate. On iOS, enable full trust in Settings › General › About › Certificate Trust Settings.
+
+### Certificate pinning
+
+Apps that pin certificates will fail through any MITM proxy. Add those hosts to **Never decrypt** in Devices & Setup and their traffic is tunnelled untouched. Apple hosts are excluded by default.
+
+## Development
+
+```bash
+npm test             # vitest: proxy engine, HTTPS MITM, rules, GraphQL, filters
+npm run typecheck
+npm run dev          # Vite dev server + Electron with live reload of the UI
+```
+
+Layout:
+
+- `src/core/` — the proxy engine, independent of Electron: `proxy.ts` (HTTP, CONNECT/MITM, WebSocket, rule execution), `ca.ts` (root CA and per-host certificates), `rules.ts`, `graphql.ts`, `filter.ts`, `devices.ts` (simctl, adb, networksetup)
+- `src/main/` — Electron main process, IPC and persistence
+- `src/renderer/` — React UI
+- `test/` — end-to-end tests that run real upstream servers through the proxy
+
+## Roadmap
+
+- Breakpoints (pause a request/response and edit it by hand)
+- Network throttling profiles (3G, flaky)
+- Compose / repeat requests
+- HTTP/2 to upstream servers
+- Signed and notarized builds

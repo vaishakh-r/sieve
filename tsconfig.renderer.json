@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["src/renderer/**/*", "src/shared/**/*.ts", "src/core/types.ts", "src/core/filter.ts", "src/core/rules.ts", "src/core/util.ts", "src/core/graphql.ts"]
+}
