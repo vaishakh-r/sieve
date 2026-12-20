@@ -53,7 +53,7 @@ code { background: var(--bg3); padding: 1px 5px; border-radius: 4px; }
 .segmented button { background: none; border: none; border-radius: 5px; padding: 3px 10px; color: var(--muted); text-transform: capitalize; }
 .segmented button.active { background: var(--bg4); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.3); }
 .segmented.tiny button { padding: 1px 8px; font-size: 11px; }
-.segmented.big { margin-bottom: 10px; }
+.segmented.big { margin-bottom: 10px; flex-wrap: wrap; }
 .segmented.big button { padding: 6px 14px; }
 .count { background: var(--bg); border-radius: 8px; padding: 0 6px; font-size: 11px; margin-left: 4px; color: var(--muted); }
 .count.accent { background: var(--accent2); color: white; }
@@ -289,3 +289,22 @@ mark { background: var(--yellow); color: black; border-radius: 2px; }
 .preview-rule { display: flex; align-items: center; gap: 10px; background: var(--bg3); border-radius: 8px; padding: 6px 10px; margin-top: 6px; }
 .preview-text { flex: 1; min-width: 0; }
 .small { font-size: 11px; margin-top: 6px; }
+.modal.breakpoint { width: min(900px, 94vw); border-color: var(--orange); }
+.bp-phase { font-weight: 700; color: var(--orange); }
+.bp-phase.response { color: var(--purple); }
+.bp-body textarea { width: 100%; font-size: 12px; background: var(--bg); resize: vertical; }
+.bp-body .url-row { margin-top: 12px; }
+.method-input { width: 90px; flex: 0 0 90px !important; }
+.small-url { margin-top: 12px; word-break: break-all; }
+.bp-queue { display: flex; gap: 4px; padding: 6px 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.bp-queue button { background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-family: var(--mono); font-size: 11px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.bp-queue button.active { border-color: var(--orange); }
+.bp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--orange); }
+.bp-dot.response { background: var(--purple); }
+.small-btn.danger { color: var(--red); }
+.paused-pill { background: rgba(255,159,67,0.18); color: var(--orange); border: 1px solid var(--orange); border-radius: 12px; padding: 3px 10px; font-weight: 600; -webkit-app-region: no-drag; }
+.throttle-select { background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; color: var(--text); font: inherit; -webkit-app-region: no-drag; }
+.throttle-select.on { border-color: var(--yellow); color: var(--yellow); }
+.s-paused { color: var(--orange); }
+.action-tag.breakpoint { background: rgba(255,159,67,0.18); color: var(--orange); }
+.row.paused { background: rgba(255,159,67,0.12); }

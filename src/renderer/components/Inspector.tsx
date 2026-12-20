@@ -67,7 +67,7 @@ export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props)
   const op = flow.graphql?.[0];
   const ruleNames = flow.appliedRules.map((id) => rules.find((r) => r.id === id)?.name ?? id);
 
-  const makeRule = (kind: 'mock' | 'modify' | 'block' | 'request', scope: 'url' | 'gql') => {
+  const makeRule = (kind: 'mock' | 'modify' | 'block' | 'request' | 'breakpoint', scope: 'url' | 'gql') => {
     setMenu(false);
     const match: Rule['match'] =
       scope === 'gql' && op?.operationName
@@ -93,10 +93,13 @@ export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props)
       case 'request':
         action = { type: 'modifyRequest', setHeaders: [], removeHeaders: [], body: { mode: 'none' } };
         break;
+      case 'breakpoint':
+        action = { type: 'breakpoint', request: true, response: true };
+        break;
       default:
         action = { type: 'block', mode: 'status', status: 503 };
     }
-    const prefix = { mock: 'Mock', modify: 'Modify', block: 'Block', request: 'Rewrite' }[kind];
+    const prefix = { mock: 'Mock', modify: 'Modify', block: 'Block', request: 'Rewrite', breakpoint: 'Breakpoint' }[kind];
     onCreateRule({ id: newRuleId(), name: `${prefix} ${name}`, enabled: true, match, action });
   };
 
@@ -125,6 +128,7 @@ export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props)
                     <button onClick={() => makeRule('modify', 'gql')}>Modify this operation's response</button>
                     <button onClick={() => makeRule('request', 'gql')}>Modify this operation's request / variables</button>
                     <button onClick={() => makeRule('block', 'gql')}>Fail this operation with a status</button>
+                    <button onClick={() => makeRule('breakpoint', 'gql')}>Breakpoint: pause this operation to edit it</button>
                   </>
                 )}
                 <div className="menu-label">For this URL</div>
@@ -132,6 +136,7 @@ export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props)
                 <button onClick={() => makeRule('modify', 'url')}>Modify live response</button>
                 <button onClick={() => makeRule('request', 'url')}>Modify request</button>
                 <button onClick={() => makeRule('block', 'url')}>Return a status / block</button>
+                <button onClick={() => makeRule('breakpoint', 'url')}>Breakpoint: pause to edit by hand</button>
               </div>
             )}
           </div>

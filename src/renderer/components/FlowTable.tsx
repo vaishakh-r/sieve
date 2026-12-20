@@ -90,13 +90,13 @@ export function FlowTable({ flows, selectedId, onSelect, rules }: Props) {
             return (
               <div
                 key={f.id}
-                className={`row ${f.id === selectedId ? 'selected' : ''} ${f.mocked ? 'mocked' : f.appliedRules.length ? 'modified' : ''}`}
+                className={`row ${f.id === selectedId ? 'selected' : ''} ${f.state === 'paused' ? 'paused' : ''} ${f.mocked ? 'mocked' : f.appliedRules.length ? 'modified' : ''}`}
                 style={{ top: (start + i) * ROW, height: ROW }}
                 onClick={() => onSelect(f.id === selectedId ? null : f.id)}
               >
                 <div className="c-id">{f.id}</div>
                 <div className={`c-status ${statusClass(f.status, f.state)}`}>
-                  {f.state === 'error' ? 'ERR' : f.state === 'tunnel' ? 'TLS' : (f.status ?? '…')}
+                  {f.state === 'error' ? 'ERR' : f.state === 'tunnel' ? 'TLS' : f.state === 'paused' ? '⏸' : (f.status ?? '…')}
                 </div>
                 <div className={`c-method m-${f.method.toLowerCase()}`}>{f.method}</div>
                 <div className="c-host" title={f.host}>{f.host}</div>

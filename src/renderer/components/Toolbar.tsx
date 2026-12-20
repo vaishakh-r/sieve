@@ -1,5 +1,6 @@
 import type { ProxyStatus } from '../../shared/api';
 import type { View } from '../App';
+import { THROTTLE_PROFILES } from '../../core/types';
 
 interface Props {
   status: ProxyStatus | null;
@@ -12,9 +13,14 @@ interface Props {
   onExport: () => void;
   total: number;
   shown: number;
+  paused: number;
+  onShowPaused: () => void;
+  onThrottle: (profile: string) => void;
+  onCustomThrottle: () => void;
 }
 
-export function Toolbar({ status, view, setView, ruleCount, onToggleRecording, onClear, onDevices, onExport, total, shown }: Props) {
+export function Toolbar({ status, view, setView, ruleCount, onToggleRecording, onClear, onDevices, onExport, total, shown, paused, onShowPaused, onThrottle, onCustomThrottle }: Props) {
+  const throttle = status?.settings.throttle?.profile ?? 'off';
   const recording = status?.recording ?? true;
   return (
     <header className="toolbar">
@@ -33,6 +39,24 @@ export function Toolbar({ status, view, setView, ruleCount, onToggleRecording, o
         </button>
       </div>
       <div className="spacer" />
+      {paused > 0 && (
+        <button className="paused-pill" onClick={onShowPaused} title="Show paused requests">
+          ⏸ {paused} paused
+        </button>
+      )}
+      <select
+        className={`throttle-select ${throttle !== 'off' ? 'on' : ''}`}
+        value={throttle}
+        title="Simulate network conditions"
+        onChange={(e) => (e.target.value === 'custom' ? onCustomThrottle() : onThrottle(e.target.value))}
+      >
+        {Object.entries(THROTTLE_PROFILES).map(([k, p]) => (
+          <option key={k} value={k}>
+            {k === 'off' ? 'Network: normal' : p.label}
+          </option>
+        ))}
+        <option value="custom">Custom…</option>
+      </select>
       <button className="icon-btn" onClick={onExport} title="Export visible requests as HAR">Export HAR</button>
       <button className="icon-btn" onClick={onDevices} title="Devices, certificates and proxy settings (⌘D)">
         Devices &amp; Setup

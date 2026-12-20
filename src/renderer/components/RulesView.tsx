@@ -44,6 +44,8 @@ export function describeAction(r: Rule): string {
     }
     case 'block':
       return a.mode === 'reset' ? `Drop connection${delay}` : `Return ${a.status ?? 403}${delay}`;
+    case 'breakpoint':
+      return `Pause ${a.request && a.response ? 'request and response' : a.request ? 'request' : a.response ? 'response' : '(nothing selected)'}${delay}`;
   }
 }
 

@@ -53,6 +53,7 @@ export function validateRule(rule: Rule): string | null {
     if (b.mode === 'regexReplace' && !compileRegex(`/${b.find}/${b.flags ?? 'g'}`)) return 'Body regex is invalid';
     return null;
   };
+  if (a.type === 'breakpoint' && !a.request && !a.response) return 'Choose request, response or both to pause';
   if (a.type === 'mock' && (a.status < 100 || a.status > 999)) return 'Status must be 100–999';
   if (a.type === 'modifyResponse') {
     if (a.status !== undefined && (a.status < 100 || a.status > 999)) return 'Status must be 100–999';

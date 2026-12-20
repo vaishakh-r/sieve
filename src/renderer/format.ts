@@ -21,6 +21,7 @@ export function formatTime(ts: number): string {
 export function statusClass(status: number | null, state: Flow['state']): string {
   if (state === 'error') return 's-err';
   if (state === 'tunnel') return 's-tunnel';
+  if (state === 'paused') return 's-paused';
   if (status === null) return 's-pending';
   if (status >= 500) return 's-5xx';
   if (status >= 400) return 's-4xx';

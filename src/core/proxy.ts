@@ -8,7 +8,7 @@ import * as zlib from 'node:zlib';
 import type { CertificateAuthority } from './ca';
 import { detectGraphQL } from './graphql';
 import { applyBodyEdit, applyHeaderEdits, applyQueryEdits, findMatchingRules, patchGraphQLVariables } from './rules';
-import type { Flow, Headers, ProxySettings, Rule } from './types';
+import type { Breakpoint, BreakpointDecision, Flow, Headers, PausedRequest, PausedResponse, ProxySettings, Rule, ThrottleSettings } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { deleteHeader, getHeader, hostMatches, isTextContentType, setHeader, STATUS_TEXT } from './util';
 
@@ -113,6 +113,8 @@ export class ProxyServer extends EventEmitter {
   private settings: ProxySettings;
   private nextId = 1;
   private sockets = new Set<net.Socket>();
+  private paused = new Map<string, { bp: Breakpoint; resolve: (d: BreakpointDecision) => void }>();
+  private bpSeq = 1;
   recording = true;
 
   constructor(
@@ -223,6 +225,87 @@ export class ProxyServer extends EventEmitter {
   private publish(flow: Flow, update = false) {
     if (!this.recording) return;
     this.emit(update ? 'flow-update' : 'flow', { ...flow });
+  }
+
+  // ---------- Breakpoints ----------
+
+  listBreakpoints(): Breakpoint[] {
+    return [...this.paused.values()].map((p) => p.bp);
+  }
+
+  resolveBreakpoint(id: string, decision: BreakpointDecision): boolean {
+    const p = this.paused.get(id);
+    if (!p) return false;
+    this.paused.delete(id);
+    p.resolve(decision);
+    this.emit('breakpoint-resolved', id);
+    return true;
+  }
+
+  /** Continue every paused exchange unchanged (e.g. when breakpoints are switched off). */
+  resolveAllBreakpoints(): void {
+    for (const id of [...this.paused.keys()]) this.resolveBreakpoint(id, { action: 'continue' });
+  }
+
+  private pause(
+    flow: Flow,
+    phase: Breakpoint['phase'],
+    rule: Rule,
+    request: PausedRequest,
+    response: PausedResponse | undefined,
+    socket: net.Socket,
+  ): Promise<BreakpointDecision> {
+    const bp: Breakpoint = {
+      id: `bp${this.bpSeq++}`,
+      flowId: flow.id,
+      phase,
+      ruleId: rule.id,
+      ruleName: rule.name,
+      pausedAt: Date.now(),
+      request,
+      ...(response ? { response } : {}),
+    };
+    const prevState = flow.state;
+    flow.state = 'paused';
+    this.publish(flow, true);
+    return new Promise<BreakpointDecision>((resolve) => {
+      const onClose = () => this.resolveBreakpoint(bp.id, { action: 'abort' });
+      socket.once('close', onClose);
+      this.paused.set(bp.id, {
+        bp,
+        resolve: (d) => {
+          socket.off('close', onClose);
+          flow.state = prevState;
+          resolve(d);
+        },
+      });
+      this.emit('breakpoint', bp);
+    });
+  }
+
+  // ---------- Throttling ----------
+
+  private throttleFor(host: string): ThrottleSettings | null {
+    const t = this.settings.throttle;
+    if (!t || t.profile === 'off') return null;
+    if (t.hosts.length && !hostMatches(host, t.hosts)) return null;
+    if (!t.downKbps && !t.upKbps && !t.latencyMs && !t.jitterMs && !t.lossPct) return null;
+    return t;
+  }
+
+  private async sendBody(res: http.ServerResponse, body: Buffer | undefined, t: ThrottleSettings | null): Promise<void> {
+    if (!body || body.length === 0 || !t || !t.downKbps) {
+      res.end(body);
+      return;
+    }
+    const tickMs = 50;
+    const perTick = Math.max(1, Math.floor((t.downKbps * 1000) / 8 / (1000 / tickMs)));
+    for (let i = 0; i < body.length; i += perTick) {
+      if (res.destroyed) return;
+      res.write(body.subarray(i, i + perTick));
+      if (i + perTick < body.length) await sleep(tickMs);
+    }
+    res.end();
   }
 
   // ---------- CONNECT (HTTPS / tunnels) ----------
@@ -429,7 +512,7 @@ export class ProxyServer extends EventEmitter {
     const defaultPort = target.secure ? 443 : 80;
     const authority = target.port === defaultPort ? target.host : `${target.host}:${target.port}`;
     let url = `${scheme}://${authority}${target.path}`;
-    const method = (req.method ?? 'GET').toUpperCase();
+    let method = (req.method ?? 'GET').toUpperCase();
     let reqHeaders = headersFromRaw(req.rawHeaders);
     for (const h of HOP_BY_HOP) if (h !== 'transfer-encoding') deleteHeader(reqHeaders, h);
 
@@ -511,6 +594,98 @@ export class ProxyServer extends EventEmitter {
     }
     this.publish(flow);
 
+    // Network conditions: dropped requests, latency, upload bandwidth.
+    const throttle = this.throttleFor(target.host);
+    if (throttle) {
+      if (throttle.lossPct > 0 && Math.random() * 100 < throttle.lossPct) {
+        await sleep(Math.min(throttle.latencyMs, 3000));
+        flow.state = 'error';
+        flow.error = `Dropped by network profile (${throttle.profile})`;
+        flow.duration = Date.now() - flow.startedAt;
+        this.publish(flow, true);
+        req.socket.destroy();
+        return;
+      }
+      const wait = throttle.latencyMs + Math.random() * throttle.jitterMs + (throttle.upKbps ? (reqBody.length * 8) / throttle.upKbps : 0);
+      if (wait > 0) await sleep(wait);
+    }
+
+    const bpRule = matches.find((m) => m.rule.action.type === 'breakpoint')?.rule;
+    const bpAction = bpRule?.action.type === 'breakpoint' ? bpRule.action : null;
+    if (bpRule && bpAction?.request) {
+      if (!flow.appliedRules.includes(bpRule.id)) flow.appliedRules.push(bpRule.id);
+      const decision = await this.pause(
+        flow,
+        'request',
+        bpRule,
+        { method, url, headers: { ...reqHeaders }, body: reqText },
+        undefined,
+        req.socket,
+      );
+      if (decision.action === 'abort') {
+        flow.state = 'error';
+        flow.error = 'Aborted at breakpoint';
+        flow.duration = Date.now() - flow.startedAt;
+        this.publish(flow, true);
+        req.socket.destroy();
+        return;
+      }
+      if (decision.request) {
+        const e = decision.request;
+        method = e.method.toUpperCase();
+        url = e.url;
+        reqHeaders = { ...e.headers };
+        if (e.body !== null && e.body !== reqText) {
+          reqText = e.body;
+          decodedReq = Buffer.from(e.body, 'utf8');
+          reqBody = decodedReq;
+          deleteHeader(reqHeaders, 'content-encoding');
+          setHeader(reqHeaders, 'content-length', String(reqBody.length));
+        }
+        flow.method = method;
+        flow.url = url;
+        try {
+          const u = new URL(url);
+          flow.host = u.hostname;
+          flow.path = u.pathname + u.search;
+        } catch {
+          /* keep */
+        }
+        flow.requestHeaders = { ...reqHeaders };
+        const shown = bodyForDisplay(decodedReq, reqCt, this.settings.maxBodyCapture);
+        flow.requestBody = shown.text;
+        flow.requestBodyEncoding = shown.enc;
+      }
+      this.publish(flow, true);
+    }
+
+    // Response breakpoint: lets the user edit status, headers and body before the app sees them.
+    const pauseResponse = async (status: number, headers: Headers, body: Buffer, ct: string | null) => {
+      if (!bpRule || !bpAction?.response) return { status, headers, body, edited: false, aborted: false };
+      if (!flow.appliedRules.includes(bpRule.id)) flow.appliedRules.push(bpRule.id);
+      const text = isTextContentType(ct) || looksLikeText(body) ? body.toString('utf8') : null;
+      const decision = await this.pause(
+        flow,
+        'response',
+        bpRule,
+        { method, url, headers: { ...reqHeaders }, body: reqText },
+        { status, headers: { ...headers }, body: text },
+        req.socket,
+      );
+      if (decision.action === 'abort') return { status, headers, body, edited: false, aborted: true };
+      const r = decision.response;
+      if (!r) return { status, headers, body, edited: false, aborted: false };
+      const newBody = r.body !== null && r.body !== text ? Buffer.from(r.body, 'utf8') : body;
+      return { status: r.status, headers: { ...r.headers }, body: newBody, edited: true, aborted: false };
+    };
+    const abortAtResponse = () => {
+      flow.state = 'error';
+      flow.error = 'Aborted at breakpoint';
+      flow.duration = Date.now() - flow.startedAt;
+      this.publish(flow, true);
+      req.socket.destroy();
+    };
+
     // 2. Block / mock short-circuit
     const blocking = matches.find((m) => m.rule.action.type === 'block' || m.rule.action.type === 'mock');
     if (blocking) {
@@ -536,12 +711,21 @@ export class ProxyServer extends EventEmitter {
           setHeader(headers, 'content-type', t.startsWith('{') || t.startsWith('[') ? 'application/json' : 'text/plain; charset=utf-8');
         }
       }
-      setHeader(headers, 'content-length', String(body.length));
       setHeader(headers, 'x-sieve-mocked', blocking.rule.name || blocking.rule.id);
       flow.mocked = true;
-      this.finishFlow(flow, status, STATUS_TEXT[status] ?? '', headers, body);
-      res.writeHead(status, STATUS_TEXT[status] ?? '', headers as http.OutgoingHttpHeaders);
-      res.end(body);
+      let finalStatus = status;
+      let finalHeaders = headers;
+      const paused = await pauseResponse(status, headers, body, getHeader(headers, 'content-type') ?? null);
+      if (paused.aborted) return abortAtResponse();
+      if (paused.edited) {
+        finalStatus = paused.status;
+        finalHeaders = paused.headers;
+        body = Buffer.from(paused.body);
+      }
+      setHeader(finalHeaders, 'content-length', String(body.length));
+      this.finishFlow(flow, finalStatus, STATUS_TEXT[finalStatus] ?? '', finalHeaders, body);
+      res.writeHead(finalStatus, STATUS_TEXT[finalStatus] ?? '', finalHeaders as http.OutgoingHttpHeaders);
+      await this.sendBody(res, body, throttle);
       return;
     }
 
@@ -628,6 +812,23 @@ export class ProxyServer extends EventEmitter {
             outBody = decoded;
             deleteHeader(headers, 'content-encoding');
           }
+          const paused = await pauseResponse(finalStatus, headers, decoded, getHeader(headers, 'content-type') ?? null);
+          if (paused.aborted) {
+            abortAtResponse();
+            resolve();
+            return;
+          }
+          if (paused.edited) {
+            finalStatus = paused.status;
+            finalStatusText = STATUS_TEXT[finalStatus] ?? '';
+            headers = paused.headers;
+            if (paused.body !== decoded) {
+              decoded = paused.body;
+              outBody = decoded;
+              deleteHeader(headers, 'content-encoding');
+              setHeader(headers, 'content-length', String(outBody.length));
+            }
+          }
           if (delay) await sleep(delay);
           if (outBody !== raw || respRules.length) setHeader(headers, 'content-length', String(outBody.length));
           else if (!getHeader(headers, 'content-length')) setHeader(headers, 'content-length', String(outBody.length));
@@ -635,7 +836,7 @@ export class ProxyServer extends EventEmitter {
           flow.contentType = ct;
           this.finishFlow(flow, finalStatus, finalStatusText, headers, decoded, false, raw.length);
           res.writeHead(finalStatus, finalStatusText, headers as http.OutgoingHttpHeaders);
-          res.end(method === 'HEAD' ? undefined : outBody);
+          await this.sendBody(res, method === 'HEAD' ? undefined : outBody, throttle);
         } catch (err) {
           flow.state = 'error';
           flow.error = (err as Error).message;

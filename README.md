@@ -9,6 +9,8 @@ A modern HTTP/HTTPS debugging proxy for macOS, built for mobile developers and Q
 | Editing REST responses is fiddly | **Mock** (never hits the server) or **Modify** a live response: status, headers, and body by JSON merge, find & replace (regex), or full replace. "Create rule" from any request pre-fills everything |
 | GraphQL calls all look like `POST /graphql` | Operation name and type are detected (JSON, batched arrays, GET, persisted queries) and shown in the list. Rules can match an operation by exact name or regex and query/mutation/subscription, and patch only that operation inside a batched response, or rewrite its variables |
 | Picking a status code means typing it | Status picker on every rule: 2xx/3xx/4xx/5xx buttons with names, plus custom codes, a "keep original" option and a delay slider |
+| Breakpoints are clunky | A breakpoint is just another rule (URL, regex or GraphQL operation). Paused calls open an editor for method, URL, headers and body, or status (with the picker), headers and body; then Execute, Continue unchanged or Abort. Several paused calls queue up |
+| Throttling is all-or-nothing | One toolbar menu: 4G/LTE, 3G, Slow 3G, EDGE, Flaky (random drops and jitter), Offline, or custom bandwidth, latency, jitter and failure rate, optionally for specific hosts only |
 | Simulator/emulator setup is manual | **Devices & Setup**: one click for a booted iOS Simulator (installs + trusts the CA, routes through the proxy) and for an Android emulator (`adb reverse`, device proxy, and the CA installed as a *system* certificate so every app trusts it) |
 
 ![Traffic](docs/screenshots/traffic.png)
@@ -62,6 +64,35 @@ Compressed responses (gzip, deflate, brotli) are decoded before editing. Rules c
 
 ![Rule editor](docs/screenshots/rule-editor.png)
 
+### Breakpoints
+
+Select a request and choose **Create rule › Breakpoint**, pick **Breakpoint** in the rule editor, or type `pause /api/checkout` / `breakpoint on the response of operation GetUser` in the command box. Choose whether to pause the request (before it is sent), the response (before your app gets it), or both.
+
+When a call pauses, an editor opens:
+
+- **Request:** edit method, URL, headers (one `Name: value` per line) and body.
+- **Response:** pick a status, edit headers and body.
+- **Execute** (⌘↩) sends your edits, **Continue unchanged** sends it as is, **Abort** drops the connection.
+
+The app waits while a call is paused. **Hide** keeps it paused and shows a "paused" counter in the toolbar. Several paused calls queue up, and **Continue all** releases them. Turning off or deleting the breakpoint rule releases its paused calls too.
+
+![Breakpoint](docs/screenshots/breakpoint.png)
+
+### Network conditions
+
+Use the **Network** menu in the toolbar to simulate a network:
+
+| Profile | Down / up | Latency | Other |
+| --- | --- | --- | --- |
+| 4G / LTE | 12 / 5 Mbit/s | 50 ms | ±20 ms jitter |
+| 3G | 1.6 Mbit/s / 750 kbit/s | 300 ms | ±50 ms |
+| Slow 3G | 400 / 400 kbit/s | 2 s | ±200 ms |
+| EDGE / 2G | 240 / 200 kbit/s | 840 ms | ±150 ms |
+| Flaky | 3G speeds | 300 ms | up to 1.5 s jitter, 15% of requests dropped |
+| Offline | – | – | every request fails |
+
+**Custom…** (or Devices & Setup › Network conditions) sets your own bandwidth, latency, jitter and failure percentage, and can limit throttling to specific hosts (for example `*.mycompany.com`). Throttling applies to traffic Sieve can see (HTTP and decrypted HTTPS), not to tunnelled hosts.
+
 ### Rules from plain English
 
 The box at the top of **Rules** turns short instructions into rules. It runs entirely on your Mac with a built-in parser (no AI service, works offline). It shows what it understood and a preview before you add the rule, and **Edit before adding** opens the full editor.
@@ -84,6 +115,7 @@ The box at the top of **Rules** turns short instructions into rules. It runs ent
 | `replace "USD" with "EUR"` | Find & replace in the response body |
 | `delay /api/search by 3s` | Add latency |
 | `block *analytics*` | Drop matching connections |
+| `pause /api/checkout` / `breakpoint on the response of operation GetUser` | Breakpoint |
 | `redirect https://api.example.com to staging.example.com` | Send requests to another host |
 
 ![Command box](docs/screenshots/command-box.png)
@@ -142,8 +174,6 @@ Layout:
 
 ## Roadmap
 
-- Breakpoints (pause a request/response and edit it by hand)
-- Network throttling profiles (3G, flaky)
 - Compose / repeat requests
 - HTTP/2 to upstream servers
 - Signed and notarized builds

@@ -25,6 +25,8 @@ function defaultAction(type: RuleAction['type'], prev: RuleAction): RuleAction {
       return { type: 'modifyRequest', setHeaders: [], removeHeaders: [], body: { mode: 'none' } };
     case 'block':
       return { type: 'block', mode: 'status', status: 503 };
+    case 'breakpoint':
+      return { type: 'breakpoint', request: true, response: true };
   }
 }
 
@@ -239,6 +241,7 @@ export function RuleEditor({ rule, flows, onSave, onCancel }: Props) {
                 ['modifyResponse', 'Modify response'],
                 ['modifyRequest', 'Modify request'],
                 ['block', 'Block / fail'],
+                ['breakpoint', 'Breakpoint'],
               ] as const).map(([t, label]) => (
                 <button key={t} className={a.type === t ? 'active' : ''} onClick={() => a.type !== t && setAction(defaultAction(t, a))}>
                   {label}
@@ -305,6 +308,20 @@ export function RuleEditor({ rule, flows, onSave, onCancel }: Props) {
                   <button className={a.mode === 'reset' ? 'active' : ''} onClick={() => setAction({ ...a, mode: 'reset' })}>Drop the connection</button>
                 </div>
                 {a.mode === 'status' && <StatusPicker value={a.status} onChange={(s) => setAction({ ...a, status: s ?? 503 })} />}
+              </>
+            )}
+
+            {a.type === 'breakpoint' && (
+              <>
+                <p className="hint">Matching calls pause in Sieve so you can edit them by hand, then Execute, Continue or Abort. The app waits while paused.</p>
+                <label className="check">
+                  <input type="checkbox" checked={a.request} onChange={() => setAction({ ...a, request: !a.request })} />
+                  Pause the request before it is sent (edit method, URL, headers, body)
+                </label>
+                <label className="check">
+                  <input type="checkbox" checked={a.response} onChange={() => setAction({ ...a, response: !a.response })} />
+                  Pause the response before the app gets it (edit status, headers, body)
+                </label>
               </>
             )}
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseFilter } from '../core/filter';
-import type { Flow, Rule } from '../core/types';
+import type { Breakpoint, Flow, Rule, ThrottleSettings } from '../core/types';
+import { THROTTLE_PROFILES } from '../core/types';
+import { BreakpointPanel } from './components/BreakpointPanel';
 import type { ProxyStatus } from '../shared/api';
 import { api } from './api';
 import { FilterBar, QuickFilters, quickFiltersToQuery, emptyQuick } from './components/FilterBar';
@@ -31,6 +33,9 @@ export function App() {
   const [showDevices, setShowDevices] = useState(false);
   const [hideTunnels, setHideTunnels] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [breakpoints, setBreakpoints] = useState<Breakpoint[]>([]);
+  const [bpHidden, setBpHidden] = useState(false);
+  const seenBp = useRef(new Set<string>());
   const filterInputRef = useRef<HTMLInputElement>(null);
 
   const notify = useCallback((msg: string) => {
@@ -44,6 +49,30 @@ export function App() {
     const t = setInterval(() => api.invoke('status:get').then(setStatus), 5000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    api.invoke('breakpoints:list').then(setBreakpoints);
+    return api.onBreakpoints((list) => {
+      // A newly paused exchange always brings the editor back.
+      if (list.some((b) => !seenBp.current.has(b.id))) setBpHidden(false);
+      list.forEach((b) => seenBp.current.add(b.id));
+      setBreakpoints(list);
+    });
+  }, []);
+
+  const setThrottle = useCallback(
+    async (profile: string) => {
+      if (!status) return;
+      const cur = status.settings.throttle;
+      const preset = THROTTLE_PROFILES[profile];
+      const next: ThrottleSettings = preset
+        ? { profile, hosts: cur.hosts, downKbps: preset.downKbps, upKbps: preset.upKbps, latencyMs: preset.latencyMs, jitterMs: preset.jitterMs, lossPct: preset.lossPct }
+        : { ...cur, profile: 'custom' };
+      setStatus(await api.invoke('proxy:updateSettings', { throttle: next }));
+      notify(profile === 'off' ? 'Throttling off' : `Network: ${preset?.label ?? 'Custom'}`);
+    },
+    [status, notify],
+  );
 
   useEffect(
     () =>
@@ -177,6 +206,10 @@ export function App() {
         onExport={exportHar}
         total={flows.length}
         shown={visible.length}
+        paused={breakpoints.length}
+        onShowPaused={() => setBpHidden(false)}
+        onThrottle={setThrottle}
+        onCustomThrottle={() => setShowDevices(true)}
       />
       {status?.error && <div className="banner error">{status.error}. Change the port in Devices &amp; Setup.</div>}
       {view === 'traffic' ? (
@@ -221,6 +254,7 @@ export function App() {
       {showDevices && status && (
         <DevicesPanel status={status} onStatus={setStatus} onClose={() => setShowDevices(false)} notify={notify} />
       )}
+      {breakpoints.length > 0 && !bpHidden && <BreakpointPanel breakpoints={breakpoints} onHide={() => setBpHidden(true)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

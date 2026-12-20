@@ -1,4 +1,4 @@
-import type { Flow, ProxySettings, Rule } from '../core/types';
+import type { Breakpoint, BreakpointDecision, Flow, ProxySettings, Rule } from '../core/types';
 import type { AndroidDevice, IosSimulator, StepResult } from './device-types';
 
 export interface ProxyStatus {
@@ -30,6 +30,9 @@ export interface Channels {
   'file:save': (defaultName: string, content: string) => boolean;
   'file:open': () => string | null;
   'clipboard:write': (text: string) => void;
+  'breakpoints:list': () => Breakpoint[];
+  'breakpoints:resolve': (id: string, decision: BreakpointDecision) => boolean;
+  'breakpoints:continueAll': () => void;
 }
 
 export type ChannelName = keyof Channels;
@@ -38,4 +41,5 @@ export interface SieveApi {
   invoke<K extends ChannelName>(channel: K, ...args: Parameters<Channels[K]>): Promise<ReturnType<Channels[K]>>;
   onFlows(cb: (flows: Flow[]) => void): () => void;
   onMenu(cb: (action: string) => void): () => void;
+  onBreakpoints(cb: (list: Breakpoint[]) => void): () => void;
 }

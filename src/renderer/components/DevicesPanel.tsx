@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AndroidDevice, IosSimulator, StepResult } from '../../shared/device-types';
 import type { ProxyStatus } from '../../shared/api';
+import type { ThrottleSettings } from '../../core/types';
+import { THROTTLE_PROFILES } from '../../core/types';
 import { api } from '../api';
 
 interface Props {
@@ -33,6 +35,24 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
   const [port, setPort] = useState(String(status.port));
   const [include, setInclude] = useState(status.settings.sslInclude.join(', '));
   const [exclude, setExclude] = useState(status.settings.sslExclude.join(', '));
+  const [net, setNet] = useState<ThrottleSettings>(status.settings.throttle);
+  const [netHosts, setNetHosts] = useState(status.settings.throttle.hosts.join(', '));
+  const saveNet = async (next: ThrottleSettings) => {
+    setNet(next);
+    onStatus(await api.invoke('proxy:updateSettings', { throttle: next }));
+  };
+  const numField = (key: 'downKbps' | 'upKbps' | 'latencyMs' | 'jitterMs' | 'lossPct', label: string, max: number) => (
+    <label>
+      {label}
+      <input
+        type="number"
+        min={0}
+        max={max}
+        value={net[key]}
+        onChange={(e) => setNet({ ...net, profile: 'custom', [key]: Math.max(0, Math.min(max, Number(e.target.value) || 0)) })}
+      />
+    </label>
+  );
 
   const refresh = useCallback(async () => {
     const d = await api.invoke('devices:list');
@@ -160,6 +180,37 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
               <li>iOS: install the profile, then enable it in Settings › General › About › Certificate Trust Settings.</li>
               <li>Android: install it as a CA certificate; your debug build needs a network security config that trusts user CAs (see README).</li>
             </ol>
+          </section>
+
+          <section>
+            <h3>Network conditions</h3>
+            <p className="hint">Simulate slow or unreliable networks for decrypted traffic. Pick a preset in the toolbar, or set your own values here. 0 means unlimited.</p>
+            <div className="chips">
+              {Object.entries(THROTTLE_PROFILES).map(([k, p]) => (
+                <button
+                  key={k}
+                  className={`chip ${net.profile === k ? 'on' : ''}`}
+                  onClick={() => saveNet({ profile: k, hosts: net.hosts, downKbps: p.downKbps, upKbps: p.upKbps, latencyMs: p.latencyMs, jitterMs: p.jitterMs, lossPct: p.lossPct })}
+                >
+                  {k === 'off' ? 'Off' : p.label}
+                </button>
+              ))}
+              {net.profile === 'custom' && <span className="chip on">Custom</span>}
+            </div>
+            <div className="grid2" style={{ marginTop: 10 }}>
+              {numField('downKbps', 'Download (kbit/s)', 1_000_000)}
+              {numField('upKbps', 'Upload (kbit/s)', 1_000_000)}
+              {numField('latencyMs', 'Added latency (ms)', 60_000)}
+              {numField('jitterMs', 'Random extra latency up to (ms)', 60_000)}
+              {numField('lossPct', 'Requests that fail (%)', 100)}
+              <label>
+                Only these hosts <span className="muted">(empty = all)</span>
+                <input value={netHosts} onChange={(e) => setNetHosts(e.target.value)} placeholder="*.mycompany.com" />
+              </label>
+            </div>
+            <button className="primary-btn" onClick={() => saveNet({ ...net, hosts: netHosts.split(',').map((x) => x.trim()).filter(Boolean) }).then(() => notify('Network conditions saved'))}>
+              Apply network conditions
+            </button>
           </section>
 
           <section>

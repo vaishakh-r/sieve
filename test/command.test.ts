@@ -86,3 +86,15 @@ describe('plain-English commands', () => {
     expect(parseCommand('hello world', rest).errors[0]).toMatch(/Didn't understand/);
   });
 });
+
+describe('breakpoint commands', () => {
+  it('creates breakpoint rules', () => {
+    expect(one('pause /api/checkout').action).toEqual({ type: 'breakpoint', request: true, response: true });
+    expect(one('pause /api/checkout').match).toMatchObject({ url: '/api/checkout' });
+    const r = one('breakpoint on the response of operation GetUser');
+    expect(r.action).toEqual({ type: 'breakpoint', request: false, response: true });
+    expect(r.match.graphql?.operationName).toBe('GetUser');
+    expect(one('intercept requests to /login').action).toEqual({ type: 'breakpoint', request: true, response: true });
+    expect(one('pause the request of this call', rest).action).toEqual({ type: 'breakpoint', request: true, response: false });
+  });
+});

@@ -48,6 +48,16 @@ function queueFlow(flow: Flow) {
 proxy.on('flow', queueFlow);
 proxy.on('flow-update', queueFlow);
 proxy.on('error', (err: Error) => console.error('[proxy]', err.message));
+const pushBreakpoints = () => {
+  win?.webContents.send('breakpoints', proxy.listBreakpoints());
+  // Bring the window forward so a paused request isn't missed.
+  if (win && proxy.listBreakpoints().length) {
+    if (win.isMinimized()) win.restore();
+    if (process.platform === 'darwin') app.dock?.bounce('informational');
+  }
+};
+proxy.on('breakpoint', pushBreakpoints);
+proxy.on('breakpoint-resolved', () => win?.webContents.send('breakpoints', proxy.listBreakpoints()));
 
 async function startProxy() {
   try {
@@ -101,6 +111,9 @@ handle('rules:save', (rules) => {
   store.state.rules = rules;
   store.save();
   proxy.setRules(rules);
+  // Release anything paused by a breakpoint rule that is now gone or disabled.
+  const live = new Set(rules.filter((r) => r.enabled && r.action.type === 'breakpoint').map((r) => r.id));
+  for (const bp of proxy.listBreakpoints()) if (!live.has(bp.ruleId)) proxy.resolveBreakpoint(bp.id, { action: 'continue' });
   return rules;
 });
 handle('devices:list', async () => ({ ios: await listIosSimulators(), android: await listAndroidDevices() }));
@@ -126,6 +139,9 @@ handle('file:open', async () => {
   return fs.readFileSync(r.filePaths[0], 'utf8');
 });
 handle('clipboard:write', (text) => clipboard.writeText(text));
+handle('breakpoints:list', () => proxy.listBreakpoints());
+handle('breakpoints:resolve', (id, decision) => proxy.resolveBreakpoint(id, decision));
+handle('breakpoints:continueAll', () => proxy.resolveAllBreakpoints());
 
 function sendMenu(action: string) {
   win?.webContents.send('menu', action);

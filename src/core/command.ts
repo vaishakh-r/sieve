@@ -27,6 +27,7 @@ export interface CommandResult {
 type Side = 'request' | 'response';
 
 interface Draft {
+  breakpoint?: { request: boolean; response: boolean };
   mock?: { status: number; body?: string; headers: HeaderEdit[] };
   block?: { mode: 'reset' | 'status'; status?: number };
   status?: number;
@@ -45,7 +46,7 @@ interface Draft {
   delayMs?: number;
 }
 
-const VERB = '(?:set|change|modify|update|make|add|remove|delete|drop|strip|return|respond|reply|mock|fake|stub|fail|delay|slow|throttle|block|replace|redirect|rewrite|point|send|force|override|put)';
+const VERB = '(?:pause|intercept|breakpoint|set|change|modify|update|make|add|remove|delete|drop|strip|return|respond|reply|mock|fake|stub|fail|delay|slow|throttle|block|replace|redirect|rewrite|point|send|force|override|put)';
 
 const STATUS_WORDS: [RegExp, number][] = [
   [/\bnot found\b/, 404],
@@ -181,7 +182,7 @@ export function extractTarget(input: string): { target: Omit<Target, 'fromSelect
   // URL / path / host / wildcard after a preposition, or a bare http URL anywhere.
   if (!match.url) {
     const TARGET = /["'`]?((?:https?:\/\/|\/|\*)[^\s"'`]*|[\w*-]+(?:\.[\w*-]+)+(?:\/[^\s"'`]*)?)["'`]?(?=[\s,;]|$)/.source;
-    const afterVerb = new RegExp(String.raw`^(\s(?:delay|block|mock|stub|fake|drop|slow down|slow|throttle|fail|kill|reject|cancel)\s+(?:all\s+)?(?:(?:calls?|requests?)\s+to\s+)?)` + TARGET, 'i').exec(text);
+    const afterVerb = new RegExp(String.raw`^(\s(?:delay|block|mock|stub|fake|drop|slow down|slow|throttle|fail|kill|reject|cancel|pause|intercept|breakpoint|break on|add (?:a )?breakpoint (?:on|for|to))\s+(?:all\s+)?(?:(?:calls?|requests?)\s+to\s+)?)` + TARGET, 'i').exec(text);
     if (afterVerb) {
       let value = afterVerb[2].replace(/[.,;]+$/, '');
       const wildcard = value.includes('*');
@@ -273,6 +274,17 @@ function handleClause(clause: string, d: Draft, understood: string[], errors: st
       understood.push(`Delay the response by ${ms >= 1000 ? `${ms / 1000}s` : `${ms} ms`}`);
       return;
     }
+  }
+
+  // Breakpoint: "pause /api/x", "breakpoint on the response of operation Foo", "intercept requests to ..."
+  if (/\b(breakpoint|break ?point|pause|intercept|break on|stop at)\b/i.test(c)) {
+    const sides = c.replace(/\b(?:calls?|requests?)\s+to\b/gi, ' ');
+    const req = /\brequests?\b|\bbefore (it is |it's )?sent\b/i.test(sides);
+    const res = /\bresponses?\b|\breply\b/i.test(sides);
+    const both = (req && res) || (!req && !res) || /\bboth\b/i.test(sides);
+    d.breakpoint = { request: both || req, response: both || res };
+    understood.push(`Pause the ${both ? 'request and response' : req ? 'request' : 'response'} so you can edit it`);
+    return;
   }
 
   // Block / drop
@@ -516,7 +528,9 @@ export function parseCommand(input: string, selected: Flow | null): CommandResul
     rules[0].match = structuredClone(target.match);
   }
 
-  if (d.block) {
+  if (d.breakpoint) {
+    rules.push(base('Breakpoint', { type: 'breakpoint', ...d.breakpoint }));
+  } else if (d.block) {
     rules.push(base(d.block.mode === 'reset' ? 'Drop' : `Block ${d.block.status}`, { type: 'block', ...d.block }));
   } else if (d.mock) {
     let body = d.mock.body ?? '';

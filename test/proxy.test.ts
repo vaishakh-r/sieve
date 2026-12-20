@@ -309,3 +309,87 @@ describe('Query parameter rules', () => {
     expect(JSON.parse(r.body).path).toBe('/items?page=5&keep=x');
   });
 });
+
+describe('Breakpoints', () => {
+  const bpRule = (request: boolean, response: boolean) =>
+    rule({ id: 'bp', match: { url: '/pause' }, action: { type: 'breakpoint', request, response } });
+
+  it('pauses a request, lets it be edited, and forwards the edit', async () => {
+    proxy.setRules([bpRule(true, false)]);
+    const seen = new Promise<import('../src/core/types').Breakpoint>((r) => proxy.once('breakpoint', r));
+    const pending = viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/pause?x=1`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' });
+    const bp = await seen;
+    expect(bp.phase).toBe('request');
+    expect(bp.request.body).toBe('{"a":1}');
+    expect(proxy.listBreakpoints()).toHaveLength(1);
+    expect(flows.get(bp.flowId)?.state).toBe('paused');
+    proxy.resolveBreakpoint(bp.id, {
+      action: 'continue',
+      request: { ...bp.request, method: 'PUT', url: bp.request.url.replace('x=1', 'x=2'), headers: { ...bp.request.headers, 'x-edited': 'yes' }, body: '{"a":2}' },
+    });
+    const r = await pending;
+    const json = JSON.parse(r.body);
+    expect(json.method).toBe('PUT');
+    expect(json.path).toBe('/pause?x=2');
+    expect(json.headers['x-edited']).toBe('yes');
+    expect(json.body).toBe('{"a":2}');
+    expect(proxy.listBreakpoints()).toHaveLength(0);
+  });
+
+  it('pauses a response and returns the edited status, headers and body', async () => {
+    proxy.setRules([bpRule(false, true)]);
+    const seen = new Promise<import('../src/core/types').Breakpoint>((r) => proxy.once('breakpoint', r));
+    const pending = viaProxyTls(proxyPort, ca, `https://localhost:${https1.port}/pause`);
+    const bp = await seen;
+    expect(bp.phase).toBe('response');
+    expect(bp.response?.status).toBe(200);
+    expect(JSON.parse(bp.response!.body!).path).toBe('/pause');
+    proxy.resolveBreakpoint(bp.id, { action: 'continue', response: { status: 401, headers: { ...bp.response!.headers, 'x-bp': '1' }, body: '{"edited":true}' } });
+    const r = await pending;
+    expect(r.status).toBe(401);
+    expect(r.headers['x-bp']).toBe('1');
+    expect(JSON.parse(r.body)).toEqual({ edited: true });
+  });
+
+  it('aborts at a breakpoint', async () => {
+    proxy.setRules([bpRule(true, false)]);
+    proxy.once('breakpoint', (bp: import('../src/core/types').Breakpoint) => proxy.resolveBreakpoint(bp.id, { action: 'abort' }));
+    await expect(viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/pause`)).rejects.toThrow();
+  });
+
+  it('continues unchanged', async () => {
+    proxy.setRules([bpRule(true, true)]);
+    const handler = (bp: import('../src/core/types').Breakpoint) => proxy.resolveBreakpoint(bp.id, { action: 'continue' });
+    proxy.on('breakpoint', handler);
+    const r = await viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/pause`);
+    proxy.off('breakpoint', handler);
+    expect(r.status).toBe(200);
+  });
+});
+
+describe('Network throttling', () => {
+  afterAll(() => proxy.updateSettings({ throttle: { profile: 'off', downKbps: 0, upKbps: 0, latencyMs: 0, jitterMs: 0, lossPct: 0, hosts: [] } }));
+
+  it('adds latency and limits download bandwidth', async () => {
+    // 80 kbit/s = 10 KB/s; the upstream reply is ~1 KB, so ~100 ms of transfer + 150 ms latency.
+    proxy.updateSettings({ throttle: { profile: 'custom', downKbps: 80, upKbps: 0, latencyMs: 150, jitterMs: 0, lossPct: 0, hosts: [] } });
+    const t = Date.now();
+    const r = await viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/slow`, { headers: { 'x-pad': 'p'.repeat(800) } });
+    const elapsed = Date.now() - t;
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body).path).toBe('/slow');
+    expect(elapsed).toBeGreaterThanOrEqual(200);
+  });
+
+  it('drops every request when offline', async () => {
+    proxy.updateSettings({ throttle: { profile: 'offline', downKbps: 0, upKbps: 0, latencyMs: 0, jitterMs: 0, lossPct: 100, hosts: [] } });
+    await expect(viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/x`)).rejects.toThrow();
+    expect(lastFlow().error).toMatch(/Dropped/);
+  });
+
+  it('only throttles listed hosts', async () => {
+    proxy.updateSettings({ throttle: { profile: 'offline', downKbps: 0, upKbps: 0, latencyMs: 0, jitterMs: 0, lossPct: 100, hosts: ['*.example.com'] } });
+    const r = await viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/x`);
+    expect(r.status).toBe(200);
+  });
+});
