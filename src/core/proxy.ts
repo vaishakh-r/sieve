@@ -7,7 +7,7 @@ import * as tls from 'node:tls';
 import * as zlib from 'node:zlib';
 import type { CertificateAuthority } from './ca';
 import { detectGraphQL } from './graphql';
-import { applyBodyEdit, applyHeaderEdits, findMatchingRules, patchGraphQLVariables } from './rules';
+import { applyBodyEdit, applyHeaderEdits, applyQueryEdits, findMatchingRules, patchGraphQLVariables } from './rules';
 import type { Flow, Headers, ProxySettings, Rule } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { deleteHeader, getHeader, hostMatches, isTextContentType, setHeader, STATUS_TEXT } from './util';
@@ -474,6 +474,7 @@ export class ProxyServer extends EventEmitter {
           /* validated in UI */
         }
       }
+      url = applyQueryEdits(url, a.setQuery, a.removeQuery);
       reqHeaders = applyHeaderEdits(reqHeaders, a.setHeaders, a.removeHeaders);
       if (reqText !== null) {
         let next = applyBodyEdit(reqText, a.body);

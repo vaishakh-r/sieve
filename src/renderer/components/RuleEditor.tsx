@@ -279,6 +279,10 @@ export function RuleEditor({ rule, flows, onSave, onCancel }: Props) {
                   <input className="mono" placeholder="https://api\.example\.com" value={a.urlRewrite?.find ?? ''} onChange={(e) => setAction({ ...a, urlRewrite: { find: e.target.value, replace: a.urlRewrite?.replace ?? '' } })} />
                   <input className="mono" placeholder="https://staging.example.com" value={a.urlRewrite?.replace ?? ''} onChange={(e) => setAction({ ...a, urlRewrite: { find: a.urlRewrite?.find ?? '', replace: e.target.value } })} />
                 </div>
+                <div className="field-label">Set query parameters</div>
+                <HeaderEditor label="Add parameter" headers={a.setQuery ?? []} onChange={(setQuery) => setAction({ ...a, setQuery })} />
+                <div className="field-label">Remove query parameters</div>
+                <input placeholder="Comma separated, e.g. debug, cacheBust" value={(a.removeQuery ?? []).join(', ')} onChange={(e) => setAction({ ...a, removeQuery: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
                 <div className="field-label">Set headers</div>
                 <HeaderEditor headers={a.setHeaders} onChange={(setHeaders) => setAction({ ...a, setHeaders })} />
                 <div className="field-label">Remove headers</div>

@@ -1,4 +1,5 @@
-import type { Rule } from '../../core/types';
+import type { Flow, Rule } from '../../core/types';
+import { CommandBox } from './CommandBox';
 import { newRuleId } from '../../core/rules';
 
 interface Props {
@@ -7,6 +8,7 @@ interface Props {
   onChange: (rules: Rule[]) => void;
   onEdit: (r: Rule) => void;
   onNew: () => void;
+  selected: Flow | null;
 }
 
 export function describeMatch(r: Rule): string {
@@ -37,7 +39,7 @@ export function describeAction(r: Rule): string {
       return `Modify response: ${bits.join(', ') || 'nothing yet'}${delay}`;
     }
     case 'modifyRequest': {
-      const bits = [a.urlRewrite?.find ? 'URL' : null, a.setHeaders.length || a.removeHeaders.length ? 'headers' : null, a.body.mode !== 'none' ? 'body' : null, a.graphqlVariables ? 'variables' : null].filter(Boolean);
+      const bits = [a.urlRewrite?.find ? 'URL' : null, a.setQuery?.length || a.removeQuery?.length ? 'query' : null, a.setHeaders.length || a.removeHeaders.length ? 'headers' : null, a.body.mode !== 'none' ? 'body' : null, a.graphqlVariables ? 'variables' : null].filter(Boolean);
       return `Modify request: ${bits.join(', ') || 'nothing yet'}${delay}`;
     }
     case 'block':
@@ -45,7 +47,7 @@ export function describeAction(r: Rule): string {
   }
 }
 
-export function RulesView({ rules, hits, onChange, onEdit, onNew }: Props) {
+export function RulesView({ rules, hits, onChange, onEdit, onNew, selected }: Props) {
   const move = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= rules.length) return;
@@ -69,10 +71,11 @@ export function RulesView({ rules, hits, onChange, onEdit, onNew }: Props) {
         )}
         <button className="primary-btn" onClick={onNew}>New rule</button>
       </div>
+      <CommandBox selected={selected} onAdd={(added) => onChange([...rules, ...added])} onEdit={onEdit} />
       {rules.length === 0 && (
         <div className="empty">
           <div className="empty-title">No rules yet</div>
-          <div>Select a request in Traffic and choose <b>Create rule</b>, or start from scratch with ⌘N.</div>
+          <div>Type an instruction above, select a request in Traffic and choose <b>Create rule</b>, or start from scratch with ⌘N.</div>
         </div>
       )}
       <div className="rule-list">

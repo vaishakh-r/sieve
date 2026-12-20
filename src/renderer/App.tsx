@@ -214,6 +214,7 @@ export function App() {
           onChange={saveRules}
           onEdit={(r) => setEditing(r)}
           onNew={() => setEditing(blankRule())}
+          selected={selected}
         />
       )}
       {editing && <RuleEditor rule={editing} flows={flows} onSave={upsertRule} onCancel={() => setEditing(null)} />}

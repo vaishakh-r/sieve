@@ -62,6 +62,32 @@ Compressed responses (gzip, deflate, brotli) are decoded before editing. Rules c
 
 ![Rule editor](docs/screenshots/rule-editor.png)
 
+### Rules from plain English
+
+The box at the top of **Rules** turns short instructions into rules. It runs entirely on your Mac with a built-in parser (no AI service, works offline). It shows what it understood and a preview before you add the rule, and **Edit before adding** opens the full editor.
+
+"This call" means the request selected in Traffic. Otherwise name the target with `for /api/users`, `for https://api.example.com/v1/me`, `for operation GetUser` / `for mutation UpdateCart`, `matching /users\/\d+/`, or a wildcard like `*analytics*`. Join several changes with "and".
+
+| You type | Rule |
+| --- | --- |
+| `change status of this call to 500` | Modify response status to 500 |
+| `return not found for /v2/users` / `fail with rate limit` | Status 404 / 429 (names like unauthorized, forbidden, timeout, maintenance work) |
+| `mock 401 for operation GetUser` | Mock a 401 without calling the server |
+| `mock {"items":[]} for /api/cart` | Mock a 200 with that JSON |
+| `set header "key1" to "val1"` | Set a response header |
+| `set request header Authorization to "Bearer x"` | Set a request header |
+| `remove header Cache-Control` | Remove a response header |
+| `set query param page to 2 and limit to 50` / `set query to page=2&limit=50` | Set query parameters |
+| `remove query param debug` | Remove a query parameter |
+| `set field data.user.isPremium to true for query GetUserProfile` | JSON merge into the response |
+| `set variable id to 42 for operation GetUser` | Patch GraphQL variables |
+| `replace "USD" with "EUR"` | Find & replace in the response body |
+| `delay /api/search by 3s` | Add latency |
+| `block *analytics*` | Drop matching connections |
+| `redirect https://api.example.com to staging.example.com` | Send requests to another host |
+
+![Command box](docs/screenshots/command-box.png)
+
 ### iOS Simulator
 
 Boot a simulator, open **Devices & Setup**, click **Set up**. Sieve runs `xcrun simctl keychain <udid> add-root-cert` and turns on the macOS system proxy (simulators share the Mac's network stack). Turning the system proxy off happens automatically when you quit Sieve.
@@ -109,7 +135,7 @@ npm run dev          # Vite dev server + Electron with live reload of the UI
 
 Layout:
 
-- `src/core/` — the proxy engine, independent of Electron: `proxy.ts` (HTTP, CONNECT/MITM, WebSocket, rule execution), `ca.ts` (root CA and per-host certificates), `rules.ts`, `graphql.ts`, `filter.ts`, `devices.ts` (simctl, adb, networksetup)
+- `src/core/` — the proxy engine, independent of Electron: `proxy.ts` (HTTP, CONNECT/MITM, WebSocket, rule execution), `ca.ts` (root CA and per-host certificates), `rules.ts`, `graphql.ts`, `filter.ts`, `command.ts` (plain-English rule parser), `devices.ts` (simctl, adb, networksetup)
 - `src/main/` — Electron main process, IPC and persistence
 - `src/renderer/` — React UI
 - `test/` — end-to-end tests that run real upstream servers through the proxy

@@ -299,3 +299,13 @@ describe('WebSocket upgrade', () => {
     ws.close();
   });
 });
+
+describe('Query parameter rules', () => {
+  it('sets and removes query parameters before forwarding', async () => {
+    proxy.setRules([
+      rule({ match: { url: '/items' }, action: { type: 'modifyRequest', setQuery: [{ name: 'page', value: '5' }], removeQuery: ['debug'], setHeaders: [], removeHeaders: [], body: { mode: 'none' } } }),
+    ]);
+    const r = await viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/items?page=1&debug=1&keep=x`);
+    expect(JSON.parse(r.body).path).toBe('/items?page=5&keep=x');
+  });
+});

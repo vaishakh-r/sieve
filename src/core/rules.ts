@@ -187,3 +187,17 @@ export function regexForUrl(url: string, ignoreQuery = true): string {
   const base = ignoreQuery ? stripQuery(url) : url;
   return `^${escapeRegex(base)}${ignoreQuery ? '(\\?.*)?' : ''}$`;
 }
+
+/** Set and remove query parameters on a URL. Unparseable URLs are returned unchanged. */
+export function applyQueryEdits(url: string, set: HeaderEdit[] = [], remove: string[] = []): string {
+  if (!set.length && !remove.length) return url;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  for (const name of remove) if (name.trim()) u.searchParams.delete(name.trim());
+  for (const q of set) if (q.name.trim()) u.searchParams.set(q.name.trim(), q.value);
+  return u.toString();
+}

@@ -90,6 +90,9 @@ export type RuleAction =
       type: 'modifyRequest';
       /** Regex replace on the full URL: `find` -> `replace` ($1 etc supported). */
       urlRewrite?: { find: string; replace: string };
+      /** Query parameters to set (added or replaced) and remove. */
+      setQuery?: HeaderEdit[];
+      removeQuery?: string[];
       setHeaders: HeaderEdit[];
       removeHeaders: string[];
       body: BodyEdit;
