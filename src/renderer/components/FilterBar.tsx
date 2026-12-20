@@ -175,7 +175,7 @@ export function FilterBar({ inputRef, query, setQuery, quick, setQuick, errors, 
               {[
                 ['login', 'URL, method or GraphQL operation contains "login"'],
                 ['/users\\/\\d+$/', 'regex on the full URL'],
-                ['host:*.example.com', 'wildcard host (or host:/regex/)'],
+                ['host:*.example.com', 'wildcard host (or host:/regex/); several host: tokens match any of them'],
                 ['path:/v2/', 'path contains (or path:/regex/)'],
                 ['method:POST,PUT', 'any of these methods'],
                 ['status:4xx  status:500-599  status:>=400', 'status class, range or comparison'],

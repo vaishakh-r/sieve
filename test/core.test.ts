@@ -101,6 +101,13 @@ describe('Filter language', () => {
     expect(ids('is:error')).toEqual([2, 4]);
     expect(ids('body:"ok"')).toEqual([1, 2, 3, 4]);
   });
+  it('ORs multiple host or GraphQL tokens, ANDs everything else', () => {
+    expect(ids('host:cdn.other.io host:api.example.com')).toEqual([1, 2, 3, 4]);
+    expect(ids('host:cdn.other.io host:api.example.com method:POST')).toEqual([2, 3]);
+    expect(ids('host:cdn.other.io,api.example.com status:4xx')).toEqual([2]);
+    expect(ids('-host:cdn.other.io -host:api.example.com')).toEqual([]);
+    expect(ids('gql:GetUser gql:Nope')).toEqual([3]);
+  });
   it('reports errors without throwing', () => {
     expect(parseFilter('status:abc').errors.length).toBe(1);
     expect(parseFilter('/(unclosed/').errors.length).toBe(1);

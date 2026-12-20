@@ -19,7 +19,7 @@ import { compileRegex, wildcardToRegex } from './util';
  *   is:error is:mocked is:modified is:pending
  *   -token               negate any token
  *
- * Tokens are AND-ed. Values may be "quoted" to include spaces.
+ * Tokens are AND-ed, except several positive host: or gql: tokens, which are OR-ed. Values may be "quoted" to include spaces.
  */
 
 export type FlowPredicate = (flow: Flow) => boolean;
@@ -149,8 +149,14 @@ function buildToken(key: string | null, value: string): FlowPredicate | string {
         const m = textMatcher(value);
         return m ? (f) => m(f.host) : `Invalid regex: ${value}`;
       }
-      const re = value.includes('*') || value.includes('?') ? wildcardToRegex(value) : null;
-      return (f) => (re ? re.test(f.host) : f.host.toLowerCase().includes(value.toLowerCase()));
+      const matchers = value
+        .split(',')
+        .filter(Boolean)
+        .map((v) => {
+          const re = v.includes('*') || v.includes('?') ? wildcardToRegex(v) : null;
+          return (h: string) => (re ? re.test(h) : h.toLowerCase().includes(v.toLowerCase()));
+        });
+      return (f) => matchers.some((m) => m(f.host));
     }
     case 'path':
     case 'url': {
@@ -265,9 +271,16 @@ const KNOWN_KEYS = new Set([
   'duration', 'time', 'is',
 ]);
 
+/**
+ * Positive tokens with these keys are OR-ed with each other (picking two hosts in the sidebar
+ * shows traffic from either host). Everything else, including negated tokens, is AND-ed.
+ */
+const OR_GROUPS: Record<string, string> = { host: 'host', domain: 'host', gql: 'gql', op: 'gql', graphql: 'gql' };
+
 export function parseFilter(input: string): FilterParseResult {
   const errors: string[] = [];
   const preds: FlowPredicate[] = [];
+  const orGroups = new Map<string, FlowPredicate[]>();
   const tokens: FilterParseResult['tokens'] = [];
   for (const raw of tokenize(input.trim())) {
     let negate = false;
@@ -292,8 +305,16 @@ export function parseFilter(input: string): FilterParseResult {
       errors.push(p);
       continue;
     }
+    const group = key && !negate ? OR_GROUPS[key] : undefined;
+    if (group) {
+      const list = orGroups.get(group) ?? [];
+      list.push(p);
+      orGroups.set(group, list);
+      continue;
+    }
     preds.push(negate ? (f) => !p(f) : p);
   }
+  for (const list of orGroups.values()) preds.push(list.length === 1 ? list[0] : (f) => list.some((p) => p(f)));
   return {
     predicate: (f) => preds.every((p) => p(f)),
     errors,

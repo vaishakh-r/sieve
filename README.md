@@ -31,12 +31,12 @@ Sieve listens on port **9090** by default (change it in Devices & Setup). The ro
 
 ### Filter bar
 
-Type plain text to match URL, method or GraphQL operation. Combine tokens (they are AND-ed), prefix with `-` to exclude:
+Type plain text to match URL, method or GraphQL operation. Combine tokens (they are AND-ed), prefix with `-` to exclude. Several `host:` tokens (for example, picking two hosts in the sidebar) match **any** of those hosts, and the same goes for several `gql:` tokens:
 
 | Token | Meaning |
 | --- | --- |
 | `/users\/\d+$/` | regex on the full URL |
-| `host:*.example.com` `host:/^api/` | wildcard or regex host |
+| `host:*.example.com` `host:/^api/` `host:a.com,b.com` | wildcard, regex or list of hosts |
 | `path:/v2/` | path contains (or `/regex/`) |
 | `method:POST,PUT` | any of these methods |
 | `status:4xx` `status:500-599` `status:>=400` | status class, range, comparison |
