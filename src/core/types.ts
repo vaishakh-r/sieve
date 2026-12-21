@@ -187,6 +187,17 @@ export interface ProxySettings {
   /** Max body size kept in memory for display (bytes). */
   maxBodyCapture: number;
   throttle: ThrottleSettings;
+  /** Remote (non-localhost) client IPs allowed to use the proxy. */
+  accessAllow: string[];
+  /** Remote client IPs that are refused without asking. */
+  accessDeny: string[];
+}
+
+export interface AccessRequest {
+  ip: string;
+  firstSeen: number;
+  /** Connections waiting on the decision. */
+  waiting: number;
 }
 
 export const DEFAULT_SETTINGS: ProxySettings = {
@@ -197,4 +208,6 @@ export const DEFAULT_SETTINGS: ProxySettings = {
   verifyUpstream: false,
   maxBodyCapture: 5 * 1024 * 1024,
   throttle: { profile: 'off', downKbps: 0, upKbps: 0, latencyMs: 0, jitterMs: 0, lossPct: 0, hosts: [] },
+  accessAllow: [],
+  accessDeny: [],
 };

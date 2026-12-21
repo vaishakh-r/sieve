@@ -57,6 +57,19 @@ const pushBreakpoints = () => {
   }
 };
 proxy.on('breakpoint', pushBreakpoints);
+proxy.on('access-request', () => {
+  win?.webContents.send('access', proxy.listAccessRequests());
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    if (process.platform === 'darwin') app.dock?.bounce('critical');
+  }
+});
+proxy.on('access-resolved', () => win?.webContents.send('access', proxy.listAccessRequests()));
+proxy.on('access-changed', () => {
+  store.state.settings = proxy.getSettings();
+  store.save();
+});
 proxy.on('breakpoint-resolved', () => win?.webContents.send('breakpoints', proxy.listBreakpoints()));
 
 async function startProxy() {
@@ -152,6 +165,11 @@ handle('theme:set', (mode) => {
   applyTheme(mode);
   buildMenu();
   return mode;
+});
+handle('access:list', () => proxy.listAccessRequests());
+handle('access:resolve', async (ip, allow) => {
+  proxy.resolveAccess(ip, allow, true);
+  return status();
 });
 handle('breakpoints:list', () => proxy.listBreakpoints());
 handle('breakpoints:resolve', (id, decision) => proxy.resolveBreakpoint(id, decision));

@@ -1,4 +1,4 @@
-import type { Breakpoint, BreakpointDecision, Flow, ProxySettings, Rule } from '../core/types';
+import type { AccessRequest, Breakpoint, BreakpointDecision, Flow, ProxySettings, Rule } from '../core/types';
 import type { AndroidDevice, IosSimulator, StepResult } from './device-types';
 
 export interface ProxyStatus {
@@ -33,6 +33,8 @@ export interface Channels {
   'breakpoints:list': () => Breakpoint[];
   'breakpoints:resolve': (id: string, decision: BreakpointDecision) => boolean;
   'breakpoints:continueAll': () => void;
+  'access:list': () => AccessRequest[];
+  'access:resolve': (ip: string, allow: boolean) => ProxyStatus;
   'theme:get': () => ThemeMode;
   'theme:set': (mode: ThemeMode) => ThemeMode;
 }
@@ -46,4 +48,5 @@ export interface SieveApi {
   onFlows(cb: (flows: Flow[]) => void): () => void;
   onMenu(cb: (action: string) => void): () => void;
   onBreakpoints(cb: (list: Breakpoint[]) => void): () => void;
+  onAccess(cb: (list: AccessRequest[]) => void): () => void;
 }

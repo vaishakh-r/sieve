@@ -2,13 +2,14 @@ import { EventEmitter } from 'node:events';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import * as net from 'node:net';
+import * as os from 'node:os';
 import { Duplex } from 'node:stream';
 import * as tls from 'node:tls';
 import * as zlib from 'node:zlib';
 import type { CertificateAuthority } from './ca';
 import { detectGraphQL } from './graphql';
 import { applyBodyEdit, applyHeaderEdits, applyQueryEdits, findMatchingRules, patchGraphQLVariables } from './rules';
-import type { Breakpoint, BreakpointDecision, Flow, Headers, PausedRequest, PausedResponse, ProxySettings, Rule, ThrottleSettings } from './types';
+import type { AccessRequest, Breakpoint, BreakpointDecision, Flow, Headers, PausedRequest, PausedResponse, ProxySettings, Rule, ThrottleSettings } from './types';
 import { DEFAULT_SETTINGS } from './types';
 import { deleteHeader, getHeader, hostMatches, isTextContentType, setHeader, STATUS_TEXT } from './util';
 
@@ -108,7 +109,12 @@ function sleep(ms: number): Promise<void> {
 }
 
 export class ProxyServer extends EventEmitter {
+  /** Parses HTTP; never listens itself. Connections reach it through `listener` after the access check. */
   private server: http.Server | null = null;
+  private listener: net.Server | null = null;
+  private accessPending = new Map<string, { req: AccessRequest; sockets: net.Socket[]; timer: NodeJS.Timeout }>();
+  /** How long an unanswered device waits before its connections are dropped (not remembered). */
+  accessTimeoutMs = 60_000;
   private rules: Rule[] = [];
   private settings: ProxySettings;
   private nextId = 1;
@@ -126,12 +132,12 @@ export class ProxyServer extends EventEmitter {
   }
 
   get port(): number {
-    const addr = this.server?.address();
+    const addr = this.listener?.address();
     return addr && typeof addr === 'object' ? addr.port : this.settings.port;
   }
 
   get running(): boolean {
-    return !!this.server?.listening;
+    return !!this.listener?.listening;
   }
 
   setRules(rules: Rule[]): void {
@@ -162,24 +168,111 @@ export class ProxyServer extends EventEmitter {
     server.on('upgrade', (req, socket: net.Socket, head) => this.handleUpgrade(req, socket, head));
     server.on('connection', (s: net.Socket) => this.track(s));
     server.on('clientError', (_err, socket) => socket.destroy());
+    this.server = server;
+    const listener = net.createServer((sock) => this.admit(sock));
     await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(port, host, () => {
-        server.off('error', reject);
+      listener.once('error', reject);
+      listener.listen(port, host, () => {
+        listener.off('error', reject);
         resolve();
       });
     });
-    this.server = server;
+    this.listener = listener;
     this.settings.port = this.port;
     return this.port;
   }
 
   async stop(): Promise<void> {
-    const s = this.server;
+    const l = this.listener;
+    this.listener = null;
     this.server = null;
     for (const sock of this.sockets) sock.destroy();
     this.sockets.clear();
-    if (s) await new Promise<void>((r) => s.close(() => r()));
+    for (const p of this.accessPending.values()) {
+      clearTimeout(p.timer);
+      p.sockets.forEach((s) => s.destroy());
+    }
+    this.accessPending.clear();
+    if (l) await new Promise<void>((r) => l.close(() => r()));
+  }
+
+  // ---------- Access control ----------
+
+  /** Gate every new TCP connection: localhost always, remembered devices per the lists, others wait for a decision. */
+  private admit(sock: net.Socket) {
+    sock.on('error', () => undefined);
+    const ip = normalizeIp(sock.remoteAddress ?? '');
+    if (isLoopback(ip) || this.settings.accessAllow.includes(ip)) {
+      this.server?.emit('connection', sock);
+      return;
+    }
+    if (this.settings.accessDeny.includes(ip)) {
+      sock.destroy();
+      return;
+    }
+    let p = this.accessPending.get(ip);
+    if (!p) {
+      const req: AccessRequest = { ip, firstSeen: Date.now(), waiting: 0 };
+      const timer = setTimeout(() => this.resolveAccess(ip, false, false), this.accessTimeoutMs);
+      p = { req, sockets: [], timer };
+      this.accessPending.set(ip, p);
+      p.sockets.push(sock);
+      req.waiting = 1;
+      this.emit('access-request', { ...req });
+    } else {
+      p.sockets.push(sock);
+      p.req.waiting = p.sockets.length;
+    }
+    sock.on('close', () => {
+      const cur = this.accessPending.get(ip);
+      if (cur) cur.sockets = cur.sockets.filter((s) => s !== sock);
+    });
+  }
+
+  listAccessRequests(): AccessRequest[] {
+    return [...this.accessPending.values()].map((p) => ({ ...p.req, waiting: p.sockets.length }));
+  }
+
+  /** Allow or deny a device. `remember` adds it to the allow/deny list in settings. */
+  resolveAccess(ip: string, allow: boolean, remember = true): void {
+    const p = this.accessPending.get(ip);
+    if (remember) {
+      const allowList = this.settings.accessAllow.filter((x) => x !== ip);
+      const denyList = this.settings.accessDeny.filter((x) => x !== ip);
+      (allow ? allowList : denyList).push(ip);
+      this.settings = { ...this.settings, accessAllow: allowList, accessDeny: denyList };
+      this.emit('access-changed', this.getSettings());
+    }
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.accessPending.delete(ip);
+    for (const s of p.sockets) {
+      if (s.destroyed) continue;
+      if (allow) this.server?.emit('connection', s);
+      else s.destroy();
+    }
+    this.emit('access-resolved', ip);
+  }
+
+  /** A remote client must not use Sieve to reach services on this Mac (or other loopback / link-local addresses). */
+  private forbiddenForClient(clientIp: string | null | undefined, host: string): boolean {
+    const ip = normalizeIp(clientIp ?? '');
+    if (!ip || isLoopback(ip)) return false;
+    const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (h === 'localhost' || h.endsWith('.localhost')) return true;
+    const target = normalizeIp(h);
+    if (isLoopback(target) || target === '0.0.0.0' || target === '::' || /^169\.254\./.test(target) || /^fe80:/i.test(target)) return true;
+    return localInterfaceAddresses().includes(target);
+  }
+
+  private refuse(res: http.ServerResponse | null, socket: net.Socket, host: string) {
+    const body = `Sieve: devices on the network can't use this proxy to reach ${host} on this Mac.`;
+    if (res) {
+      res.writeHead(403, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
+      res.end(body);
+    } else {
+      socket.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    }
   }
 
   private track(s: net.Socket) {
@@ -314,6 +407,10 @@ export class ProxyServer extends EventEmitter {
     const [hostRaw, portRaw] = splitHostPort(req.url ?? '', 443);
     const host = hostRaw;
     const port = portRaw;
+    if (this.forbiddenForClient(req.socket.remoteAddress, host)) {
+      this.refuse(null, socket, host);
+      return;
+    }
     socket.write('HTTP/1.1 200 Connection Established\r\nProxy-agent: Sieve\r\n\r\n');
 
     const decrypt = this.shouldDecrypt(host);
@@ -405,6 +502,10 @@ export class ProxyServer extends EventEmitter {
     const target = this.resolveTarget(req);
     if (!target) {
       socket.destroy();
+      return;
+    }
+    if (this.forbiddenForClient(req.socket.remoteAddress, target.host)) {
+      this.refuse(null, socket, target.host);
       return;
     }
     const scheme = target.secure ? 'wss' : 'ws';
@@ -506,6 +607,10 @@ export class ProxyServer extends EventEmitter {
     const target = this.resolveTarget(req);
     if (!target) {
       this.serveInfo(req, res);
+      return;
+    }
+    if (this.forbiddenForClient(req.socket.remoteAddress, target.host)) {
+      this.refuse(res, req.socket, target.host);
       return;
     }
     const scheme = target.secure ? 'https' : 'http';
@@ -923,6 +1028,21 @@ function prefixedStream(socket: net.Socket, first: Buffer): Duplex {
   socket.on('error', (e) => duplex.destroy(e));
   duplex.push(first);
   return duplex;
+}
+
+export function normalizeIp(ip: string): string {
+  return ip.replace(/^::ffff:/i, '').toLowerCase();
+}
+
+export function isLoopback(ip: string): boolean {
+  const n = normalizeIp(ip);
+  return n === '::1' || /^127\./.test(n);
+}
+
+function localInterfaceAddresses(): string[] {
+  const out: string[] = [];
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) out.push(normalizeIp(i.address));
+  return out;
 }
 
 export function splitHostPort(input: string, defaultPort: number): [string, number] {

@@ -353,3 +353,6 @@ mark { background: var(--yellow); color: black; border-radius: 2px; }
 .row.paused { background: rgba(255,159,67,0.12); }
 
 .theme-btn { min-width: 34px; }
+
+.modal.access-prompt { width: min(520px, 92vw); border-color: var(--yellow); }
+.access-prompt p { margin: 10px 0; }

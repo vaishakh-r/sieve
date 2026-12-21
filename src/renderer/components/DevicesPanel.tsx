@@ -35,6 +35,8 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
   const [port, setPort] = useState(String(status.port));
   const [include, setInclude] = useState(status.settings.sslInclude.join(', '));
   const [exclude, setExclude] = useState(status.settings.sslExclude.join(', '));
+  const [newIp, setNewIp] = useState('');
+  const setLists = async (accessAllow: string[], accessDeny: string[]) => onStatus(await api.invoke('proxy:updateSettings', { accessAllow, accessDeny }));
   const [net, setNet] = useState<ThrottleSettings>(status.settings.throttle);
   const [netHosts, setNetHosts] = useState(status.settings.throttle.hosts.join(', '));
   const saveNet = async (next: ThrottleSettings) => {
@@ -174,12 +176,54 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
               <li>
                 Set the phone's Wi-Fi HTTP proxy to <code>{lan}</code> port <code>{status.port}</code>.
               </li>
+              <li>Approve the phone when Sieve asks (or pre-approve its IP under Access control).</li>
               <li>
                 Open <code>http://{lan}:{status.port}/ssl</code> on the phone to download the certificate.
               </li>
               <li>iOS: install the profile, then enable it in Settings › General › About › Certificate Trust Settings.</li>
               <li>Android: install it as a CA certificate; your debug build needs a network security config that trusts user CAs (see README).</li>
             </ol>
+          </section>
+
+          <section>
+            <h3>Access control</h3>
+            <p className="hint">This Mac (localhost), simulators and emulators set up through <code>adb reverse</code> are always allowed. Any other device must be approved the first time it connects. Approved devices still can't use Sieve to reach services running on this Mac.</p>
+            {status.settings.accessAllow.length === 0 && status.settings.accessDeny.length === 0 && <p className="muted">No other devices yet.</p>}
+            {status.settings.accessAllow.map((ip) => (
+              <div key={`a${ip}`} className="device-row">
+                <div>
+                  <code>{ip}</code> <span className="ok">allowed</span>
+                </div>
+                <div className="row-btns">
+                  <button className="small-btn" onClick={() => setLists(status.settings.accessAllow.filter((x) => x !== ip), [...status.settings.accessDeny, ip])}>Deny</button>
+                  <button className="small-btn" onClick={() => setLists(status.settings.accessAllow.filter((x) => x !== ip), status.settings.accessDeny)}>Forget</button>
+                </div>
+              </div>
+            ))}
+            {status.settings.accessDeny.map((ip) => (
+              <div key={`d${ip}`} className="device-row">
+                <div>
+                  <code>{ip}</code> <span className="err">denied</span>
+                </div>
+                <div className="row-btns">
+                  <button className="small-btn" onClick={() => setLists([...status.settings.accessAllow, ip], status.settings.accessDeny.filter((x) => x !== ip))}>Allow</button>
+                  <button className="small-btn" onClick={() => setLists(status.settings.accessAllow, status.settings.accessDeny.filter((x) => x !== ip))}>Forget</button>
+                </div>
+              </div>
+            ))}
+            <div className="url-row">
+              <input className="mono" placeholder="Pre-approve a device IP, e.g. 192.168.1.42" value={newIp} onChange={(e) => setNewIp(e.target.value.trim())} />
+              <button
+                className="small-btn"
+                disabled={!/^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i.test(newIp)}
+                onClick={() => {
+                  setLists([...status.settings.accessAllow.filter((x) => x !== newIp), newIp], status.settings.accessDeny.filter((x) => x !== newIp));
+                  setNewIp('');
+                }}
+              >
+                Allow
+              </button>
+            </div>
           </section>
 
           <section>

@@ -13,6 +13,11 @@ const api: SieveApi = {
     ipcRenderer.on('breakpoints', listener);
     return () => ipcRenderer.off('breakpoints', listener);
   },
+  onAccess: (cb) => {
+    const listener = (_e: unknown, list: Parameters<typeof cb>[0]) => cb(list);
+    ipcRenderer.on('access', listener);
+    return () => ipcRenderer.off('access', listener);
+  },
   onMenu: (cb) => {
     const listener = (_e: unknown, action: string) => cb(action);
     ipcRenderer.on('menu', listener);

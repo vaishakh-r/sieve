@@ -157,6 +157,12 @@ and `android:networkSecurityConfig="@xml/network_security_config"` on `<applicat
 
 Set the phone's Wi-Fi proxy to your Mac's IP and port 9090, then open `http://<mac-ip>:9090/ssl` on the phone to download the certificate. On iOS, enable full trust in Settings › General › About › Certificate Trust Settings.
 
+### Access control
+
+Only this Mac can use Sieve without asking. That covers localhost, iOS simulators and Android emulators set up through `adb reverse`. The first time any other device connects (for example a phone on Wi-Fi), Sieve holds its connections and asks you to **Allow** or **Deny** it. Your answer is remembered and can be changed in Devices & Setup › Access control, where you can also pre-approve an IP. Requests nobody answers are dropped after a minute.
+
+Even allowed devices can't use Sieve to reach services on your Mac (`localhost`, `127.0.0.1`, the Mac's own IPs, or link-local addresses). Those requests get a 403.
+
 ### Certificate pinning
 
 Apps that pin certificates will fail through any MITM proxy. Add those hosts to **Never decrypt** in Devices & Setup and their traffic is tunnelled untouched. Apple hosts are excluded by default.

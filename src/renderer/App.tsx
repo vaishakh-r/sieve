@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseFilter } from '../core/filter';
-import type { Breakpoint, Flow, Rule, ThrottleSettings } from '../core/types';
+import type { AccessRequest, Breakpoint, Flow, Rule, ThrottleSettings } from '../core/types';
+import { AccessPrompt } from './components/AccessPrompt';
 import { THROTTLE_PROFILES } from '../core/types';
 import { BreakpointPanel } from './components/BreakpointPanel';
 import type { ProxyStatus, ThemeMode } from '../shared/api';
@@ -35,6 +36,11 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [breakpoints, setBreakpoints] = useState<Breakpoint[]>([]);
   const [bpHidden, setBpHidden] = useState(false);
+  const [access, setAccess] = useState<AccessRequest[]>([]);
+  useEffect(() => {
+    api.invoke('access:list').then(setAccess);
+    return api.onAccess(setAccess);
+  }, []);
   const seenBp = useRef(new Set<string>());
   const filterInputRef = useRef<HTMLInputElement>(null);
 
@@ -270,6 +276,7 @@ export function App() {
         <DevicesPanel status={status} onStatus={setStatus} onClose={() => setShowDevices(false)} notify={notify} />
       )}
       {breakpoints.length > 0 && !bpHidden && <BreakpointPanel breakpoints={breakpoints} onHide={() => setBpHidden(true)} />}
+      {access.length > 0 && <AccessPrompt requests={access} onStatus={setStatus} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
