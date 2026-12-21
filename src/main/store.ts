@@ -7,6 +7,7 @@ export interface StoredState {
   settings: ProxySettings;
   rules: Rule[];
   systemProxyOnStart: boolean;
+  theme: 'system' | 'light' | 'dark';
 }
 
 export class Store {
@@ -16,13 +17,14 @@ export class Store {
   constructor(dir: string) {
     fs.mkdirSync(dir, { recursive: true });
     this.file = path.join(dir, 'sieve-state.json');
-    this.state = { settings: { ...DEFAULT_SETTINGS }, rules: [], systemProxyOnStart: false };
+    this.state = { settings: { ...DEFAULT_SETTINGS }, rules: [], systemProxyOnStart: false, theme: 'system' };
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<StoredState>;
       this.state = {
         settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) },
         rules: Array.isArray(raw.rules) ? raw.rules : [],
         systemProxyOnStart: !!raw.systemProxyOnStart,
+        theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'system',
       };
     } catch {
       /* first run */

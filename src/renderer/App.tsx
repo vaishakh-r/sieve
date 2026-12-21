@@ -3,7 +3,7 @@ import { parseFilter } from '../core/filter';
 import type { Breakpoint, Flow, Rule, ThrottleSettings } from '../core/types';
 import { THROTTLE_PROFILES } from '../core/types';
 import { BreakpointPanel } from './components/BreakpointPanel';
-import type { ProxyStatus } from '../shared/api';
+import type { ProxyStatus, ThemeMode } from '../shared/api';
 import { api } from './api';
 import { FilterBar, QuickFilters, quickFiltersToQuery, emptyQuick } from './components/FilterBar';
 import { FlowTable } from './components/FlowTable';
@@ -42,6 +42,15 @@ export function App() {
     setToast(msg);
     setTimeout(() => setToast((t) => (t === msg ? null : t)), 2600);
   }, []);
+  const [theme, setTheme] = useState<ThemeMode>('system');
+  useEffect(() => {
+    api.invoke('theme:get').then(setTheme);
+  }, []);
+  const cycleTheme = useCallback(async () => {
+    const next: ThemeMode = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
+    setTheme(await api.invoke('theme:set', next));
+    notify(next === 'system' ? 'Appearance: match macOS' : `Appearance: ${next}`);
+  }, [theme, notify]);
 
   useEffect(() => {
     api.invoke('status:get').then(setStatus);
@@ -151,6 +160,10 @@ export function App() {
   useEffect(
     () =>
       api.onMenu(async (action) => {
+        if (action.startsWith('theme:')) {
+          setTheme(action.slice(6) as ThemeMode);
+          return;
+        }
         switch (action) {
           case 'toggle-recording':
             toggleRecording();
@@ -210,6 +223,8 @@ export function App() {
         onShowPaused={() => setBpHidden(false)}
         onThrottle={setThrottle}
         onCustomThrottle={() => setShowDevices(true)}
+        theme={theme}
+        onCycleTheme={cycleTheme}
       />
       {status?.error && <div className="banner error">{status.error}. Change the port in Devices &amp; Setup.</div>}
       {view === 'traffic' ? (

@@ -15,6 +15,10 @@ A modern HTTP/HTTPS debugging proxy for macOS, built for mobile developers and Q
 
 ![Traffic](docs/screenshots/traffic.png)
 
+Sieve follows the macOS light or dark appearance. To force one, use the toolbar button (Auto / ☀ / ☾) or View › Appearance.
+
+![Traffic in light mode](docs/screenshots/traffic-light.png)
+
 ## Run it
 
 Requires Node.js 20+ on macOS (Apple Silicon or Intel).

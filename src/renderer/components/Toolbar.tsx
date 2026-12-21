@@ -1,5 +1,6 @@
 import type { ProxyStatus } from '../../shared/api';
 import type { View } from '../App';
+import type { ThemeMode } from '../../shared/api';
 import { THROTTLE_PROFILES } from '../../core/types';
 
 interface Props {
@@ -17,9 +18,11 @@ interface Props {
   onShowPaused: () => void;
   onThrottle: (profile: string) => void;
   onCustomThrottle: () => void;
+  theme: ThemeMode;
+  onCycleTheme: () => void;
 }
 
-export function Toolbar({ status, view, setView, ruleCount, onToggleRecording, onClear, onDevices, onExport, total, shown, paused, onShowPaused, onThrottle, onCustomThrottle }: Props) {
+export function Toolbar({ status, view, setView, ruleCount, onToggleRecording, onClear, onDevices, onExport, total, shown, paused, onShowPaused, onThrottle, onCustomThrottle, theme, onCycleTheme }: Props) {
   const throttle = status?.settings.throttle?.profile ?? 'off';
   const recording = status?.recording ?? true;
   return (
@@ -60,6 +63,13 @@ export function Toolbar({ status, view, setView, ruleCount, onToggleRecording, o
       <button className="icon-btn" onClick={onExport} title="Export visible requests as HAR">Export HAR</button>
       <button className="icon-btn" onClick={onDevices} title="Devices, certificates and proxy settings (⌘D)">
         Devices &amp; Setup
+      </button>
+      <button
+        className="icon-btn theme-btn"
+        onClick={onCycleTheme}
+        title={`Appearance: ${theme === 'system' ? 'match macOS' : theme} (click to change)`}
+      >
+        {theme === 'system' ? 'Auto' : theme === 'light' ? '☀' : '☾'}
       </button>
       <div className={`proxy-pill ${status?.running ? 'ok' : 'bad'}`} title={status?.addresses.join(', ')}>
         {status?.running ? `:${status.port}` : 'stopped'}

@@ -33,7 +33,11 @@ export interface Channels {
   'breakpoints:list': () => Breakpoint[];
   'breakpoints:resolve': (id: string, decision: BreakpointDecision) => boolean;
   'breakpoints:continueAll': () => void;
+  'theme:get': () => ThemeMode;
+  'theme:set': (mode: ThemeMode) => ThemeMode;
 }
+
+export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type ChannelName = keyof Channels;
 

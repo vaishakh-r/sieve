@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CertificateAuthority, certFingerprintSha256 } from '../core/ca';
@@ -15,7 +15,7 @@ import {
 } from '../core/devices';
 import { ProxyServer } from '../core/proxy';
 import type { Flow } from '../core/types';
-import type { Channels, ProxyStatus } from '../shared/api';
+import type { Channels, ProxyStatus, ThemeMode } from '../shared/api';
 import { Store } from './store';
 
 const userData = app.getPath('userData');
@@ -139,6 +139,20 @@ handle('file:open', async () => {
   return fs.readFileSync(r.filePaths[0], 'utf8');
 });
 handle('clipboard:write', (text) => clipboard.writeText(text));
+function applyTheme(mode: ThemeMode) {
+  // Drives prefers-color-scheme in the renderer and the native title bar / menus.
+  nativeTheme.themeSource = mode;
+  win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#15171c' : '#ffffff');
+}
+applyTheme(store.state.theme);
+handle('theme:get', () => store.state.theme);
+handle('theme:set', (mode) => {
+  store.state.theme = mode;
+  store.save();
+  applyTheme(mode);
+  buildMenu();
+  return mode;
+});
 handle('breakpoints:list', () => proxy.listBreakpoints());
 handle('breakpoints:resolve', (id, decision) => proxy.resolveBreakpoint(id, decision));
 handle('breakpoints:continueAll', () => proxy.resolveAllBreakpoints());
@@ -172,7 +186,34 @@ function buildMenu() {
         { label: 'Devices & Certificates…', accelerator: 'CmdOrCtrl+D', click: () => sendMenu('devices') },
       ],
     },
-    { role: 'viewMenu' },
+    {
+      label: 'View',
+      submenu: [
+        {
+          label: 'Appearance',
+          submenu: (['system', 'light', 'dark'] as ThemeMode[]).map((mode) => ({
+            label: mode === 'system' ? 'Match macOS' : mode === 'light' ? 'Light' : 'Dark',
+            type: 'radio' as const,
+            checked: store.state.theme === mode,
+            click: () => {
+              store.state.theme = mode;
+              store.save();
+              applyTheme(mode);
+              sendMenu(`theme:${mode}`);
+            },
+          })),
+        },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -186,7 +227,7 @@ function createWindow() {
     minHeight: 600,
     title: 'Sieve',
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#15171c',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#15171c' : '#ffffff',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
