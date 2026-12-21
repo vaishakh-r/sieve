@@ -17,7 +17,7 @@ A modern HTTP/HTTPS debugging proxy for macOS, built for mobile developers and Q
 
 Sieve follows the macOS light or dark appearance. To force one, use the toolbar button (Auto / ☀ / ☾) or View › Appearance.
 
-![Traffic in light mode](docs/screenshots/traffic-light.png)
+![Traffic in dark mode](docs/screenshots/traffic-dark.png)
 
 ## Run it
 
