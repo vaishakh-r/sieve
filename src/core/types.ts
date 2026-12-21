@@ -41,6 +41,8 @@ export interface Flow {
   appliedRules: string[];
   mocked: boolean;
   error: string | null;
+  /** Set when the upstream server's TLS certificate failed verification. */
+  certError: { code: string; host: string } | null;
   clientAddress: string | null;
 }
 
@@ -184,6 +186,8 @@ export interface ProxySettings {
   sslExclude: string[];
   /** Verify upstream TLS certificates. */
   verifyUpstream: boolean;
+  /** Hosts (wildcards) whose certificates are not checked, e.g. self-signed staging servers. */
+  insecureHosts: string[];
   /** Max body size kept in memory for display (bytes). */
   maxBodyCapture: number;
   throttle: ThrottleSettings;
@@ -205,7 +209,8 @@ export const DEFAULT_SETTINGS: ProxySettings = {
   sslProxying: true,
   sslInclude: [],
   sslExclude: ['*.apple.com', '*.icloud.com', '*.mzstatic.com'],
-  verifyUpstream: false,
+  verifyUpstream: true,
+  insecureHosts: [],
   maxBodyCapture: 5 * 1024 * 1024,
   throttle: { profile: 'off', downKbps: 0, upKbps: 0, latencyMs: 0, jitterMs: 0, lossPct: 0, hosts: [] },
   accessAllow: [],

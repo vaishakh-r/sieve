@@ -106,6 +106,7 @@ export function FlowTable({ flows, selectedId, onSelect, rules }: Props) {
                       {gql}
                     </span>
                   )}
+                  {f.certError && <span className="cert-badge" title={f.error ?? ''}>CERT</span>}
                   {f.appliedRules.length > 0 && (
                     <span className={`rule-badge ${f.mocked ? 'mock' : ''}`} title={f.appliedRules.map((id) => ruleNames.get(id) ?? id).join(', ')}>
                       {f.mocked ? 'MOCK' : 'RULE'}

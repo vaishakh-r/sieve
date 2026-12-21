@@ -26,6 +26,8 @@ export class Store {
         systemProxyOnStart: !!raw.systemProxyOnStart,
         theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'system',
       };
+      // Versions before per-host exceptions saved verifyUpstream=false by default; turn checking on once.
+      if (raw.settings && !('insecureHosts' in raw.settings)) this.state.settings.verifyUpstream = true;
     } catch {
       /* first run */
     }

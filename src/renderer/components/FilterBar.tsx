@@ -185,7 +185,7 @@ export function FilterBar({ inputRef, query, setQuery, quick, setQuick, errors, 
                 ['header:x-trace-id  header:auth=Bearer', 'request or response header present / contains'],
                 ['body:"user_id"  reqbody:  resbody:', 'body contains (or /regex/)'],
                 ['size:>100kb  duration:>800', 'response size, time in ms'],
-                ['is:error is:mocked is:modified is:pending', 'state'],
+                ['is:error is:mocked is:modified is:pending is:cert', 'state (is:cert = certificate check failed)'],
                 ['-host:google', 'prefix any token with - to exclude'],
               ].map(([k, v]) => (
                 <tr key={k}>

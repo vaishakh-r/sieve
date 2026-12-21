@@ -35,6 +35,7 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
   const [port, setPort] = useState(String(status.port));
   const [include, setInclude] = useState(status.settings.sslInclude.join(', '));
   const [exclude, setExclude] = useState(status.settings.sslExclude.join(', '));
+  const [insecure, setInsecure] = useState(status.settings.insecureHosts.join(', '));
   const [newIp, setNewIp] = useState('');
   const setLists = async (accessAllow: string[], accessDeny: string[]) => onStatus(await api.invoke('proxy:updateSettings', { accessAllow, accessDeny }));
   const [net, setNet] = useState<ThrottleSettings>(status.settings.throttle);
@@ -88,6 +89,7 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
         ...(p >= 1 && p <= 65535 ? { port: p } : {}),
         sslInclude: split(include),
         sslExclude: split(exclude),
+        insecureHosts: split(insecure),
       }),
     );
     notify('Proxy settings saved');
@@ -278,7 +280,11 @@ export function DevicesPanel({ status, onStatus, onClose, notify }: Props) {
               </label>
               <label className="check inline">
                 <input type="checkbox" checked={status.settings.verifyUpstream} onChange={async (e) => onStatus(await api.invoke('proxy:updateSettings', { verifyUpstream: e.target.checked }))} />
-                Verify upstream server certificates
+                Check real servers' certificates (recommended)
+              </label>
+              <label>
+                Skip certificate checks for <span className="muted">(self-signed staging servers, wildcards ok)</span>
+                <input value={insecure} onChange={(e) => setInsecure(e.target.value)} placeholder="staging.mycompany.com, *.dev.local" disabled={!status.settings.verifyUpstream} />
               </label>
             </div>
             <button className="primary-btn" onClick={saveSettings}>Save settings</button>

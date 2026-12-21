@@ -256,6 +256,9 @@ function buildToken(key: string | null, value: string): FlowPredicate | string {
           return (f) => f.scheme === 'https' || f.scheme === 'wss';
         case 'tunnel':
           return (f) => f.state === 'tunnel';
+        case 'cert':
+        case 'certerror':
+          return (f) => !!f.certError;
         default:
           return `Unknown is: value ${value}`;
       }

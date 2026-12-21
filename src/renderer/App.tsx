@@ -256,6 +256,12 @@ export function App() {
                   onClose={() => setSelectedId(null)}
                   onCreateRule={(r) => setEditing(r)}
                   notify={notify}
+                  onSkipCertCheck={async (host) => {
+                    if (!status) return;
+                    const list = [...status.settings.insecureHosts.filter((h) => h !== host), host];
+                    setStatus(await api.invoke('proxy:updateSettings', { insecureHosts: list }));
+                    notify(`Certificate checks skipped for ${host}. Retry the request.`);
+                  }}
                 />
               )}
             </div>

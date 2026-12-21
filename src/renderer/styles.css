@@ -356,3 +356,7 @@ mark { background: var(--yellow); color: black; border-radius: 2px; }
 
 .modal.access-prompt { width: min(520px, 92vw); border-color: var(--yellow); }
 .access-prompt p { margin: 10px 0; }
+
+.cert-badge { background: rgba(255,93,108,0.15); color: var(--red); border-radius: 4px; padding: 0 5px; font-size: 10px; font-weight: 700; flex-shrink: 0; }
+.cert-banner { margin: 8px 10px 0; padding: 10px 12px; border: 1px solid var(--red); background: rgba(255,93,108,0.08); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.cert-banner .small-btn { align-self: flex-start; }

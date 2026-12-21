@@ -13,6 +13,7 @@ interface Props {
   onClose: () => void;
   onCreateRule: (r: Rule) => void;
   notify: (m: string) => void;
+  onSkipCertCheck: (host: string) => void;
 }
 
 function HeaderTable({ headers }: { headers: Flow['requestHeaders'] }) {
@@ -57,7 +58,7 @@ function QueryTable({ url }: { url: string }) {
   );
 }
 
-export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props) {
+export function Inspector({ flow, rules, onClose, onCreateRule, notify, onSkipCertCheck }: Props) {
   const [tab, setTab] = useState<Tab>('response');
   const [menu, setMenu] = useState(false);
   useEffect(() => {
@@ -146,7 +147,7 @@ export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props)
         </div>
       </div>
       <div className="insp-summary">
-        <span className={`pill ${flow.status && flow.status >= 400 ? 'bad' : 'ok'}`}>{flow.state === 'error' ? 'Error' : `${flow.status ?? '…'} ${flow.statusText ?? ''}`}</span>
+        <span className={`pill ${flow.state === 'error' || (flow.status && flow.status >= 400) ? 'bad' : 'ok'}`}>{flow.state === 'error' ? 'Error' : `${flow.status ?? '…'} ${flow.statusText ?? ''}`}</span>
         <span>{formatDuration(flow.duration)}</span>
         <span>{formatBytes(flow.responseSize)}</span>
         {op && (
@@ -157,8 +158,21 @@ export function Inspector({ flow, rules, onClose, onCreateRule, notify }: Props)
           </span>
         )}
         {ruleNames.length > 0 && <span className={`rule-badge ${flow.mocked ? 'mock' : ''}`}>{flow.mocked ? 'Mocked' : 'Modified'} by {ruleNames.join(', ')}</span>}
-        {flow.error && <span className="pill bad">{flow.error}</span>}
+        {flow.error && !flow.certError && <span className="pill bad">{flow.error}</span>}
       </div>
+      {flow.certError && (
+        <div className="cert-banner">
+          <div>
+            <b>Blocked: {flow.certError.host} has an invalid certificate.</b> {flow.error?.replace(/^Certificate check failed for [^:]+: /, 'Reason: ')}
+          </div>
+          <div className="muted">
+            This can mean someone is intercepting the connection between this Mac and the server. If it is your own staging server with a self-signed certificate, you can skip the check for this host only.
+          </div>
+          <button className="small-btn" onClick={() => onSkipCertCheck(flow.certError!.host)}>
+            Skip certificate checks for {flow.certError.host}
+          </button>
+        </div>
+      )}
       <div className="tabs">
         <button className={tab === 'request' ? 'active' : ''} onClick={() => setTab('request')}>Request</button>
         <button className={tab === 'response' ? 'active' : ''} onClick={() => setTab('response')}>Response</button>

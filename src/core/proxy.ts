@@ -310,6 +310,7 @@ export class ProxyServer extends EventEmitter {
       appliedRules: [],
       mocked: false,
       error: null,
+      certError: null,
       clientAddress: null,
       ...partial,
     };
@@ -318,6 +319,11 @@ export class ProxyServer extends EventEmitter {
   private publish(flow: Flow, update = false) {
     if (!this.recording) return;
     this.emit(update ? 'flow-update' : 'flow', { ...flow });
+  }
+
+  private shouldVerify(host: string): boolean {
+    if (!this.settings.verifyUpstream) return false;
+    return !(this.settings.insecureHosts.length && hostMatches(host, this.settings.insecureHosts));
   }
 
   // ---------- Breakpoints ----------
@@ -522,7 +528,7 @@ export class ProxyServer extends EventEmitter {
     this.publish(flow);
     const connectOpts = { host: target.host, port: target.port };
     const upstream: net.Socket = target.secure
-      ? tls.connect({ ...connectOpts, servername: net.isIP(target.host) ? undefined : target.host, rejectUnauthorized: this.settings.verifyUpstream })
+      ? tls.connect({ ...connectOpts, servername: net.isIP(target.host) ? undefined : target.host, rejectUnauthorized: this.shouldVerify(target.host), ca: upstreamCAs() })
       : net.connect(connectOpts);
     const onReady = () => {
       const lines = [`${req.method} ${target.path} HTTP/1.1`];
@@ -563,6 +569,11 @@ export class ProxyServer extends EventEmitter {
     upstream.on('error', (err) => {
       flow.state = 'error';
       flow.error = err.message;
+      const cert = certProblem(err);
+      if (cert) {
+        flow.certError = { code: cert.code, host: target.host };
+        flow.error = `Certificate check failed for ${target.host}: ${cert.text}`;
+      }
       this.publish(flow, true);
       socket.destroy();
     });
@@ -857,7 +868,8 @@ export class ProxyServer extends EventEmitter {
       method,
       path: upstreamUrl.pathname + upstreamUrl.search,
       headers: outHeaders as http.OutgoingHttpHeaders,
-      rejectUnauthorized: this.settings.verifyUpstream,
+      rejectUnauthorized: this.shouldVerify(upstreamUrl.hostname),
+      ca: isHttps ? upstreamCAs() : undefined,
       servername: isHttps && !net.isIP(upstreamUrl.hostname) ? upstreamUrl.hostname : undefined,
       agent: false,
     });
@@ -867,9 +879,16 @@ export class ProxyServer extends EventEmitter {
         flow.state = 'error';
         flow.error = err.message;
         flow.duration = Date.now() - flow.startedAt;
+        const cert = certProblem(err);
+        if (cert) {
+          flow.certError = { code: cert.code, host: upstreamUrl.hostname };
+          flow.error = `Certificate check failed for ${upstreamUrl.hostname}: ${cert.text}. Sieve stopped the request because the connection may not be private.`;
+        }
         this.publish(flow, true);
         if (!res.headersSent) {
-          const body = `Sieve could not reach ${upstreamUrl.host}: ${err.message}`;
+          const body = cert
+            ? `Sieve refused to connect to ${upstreamUrl.hostname}: its TLS certificate is not valid (${cert.text}). If this is a staging server with a self-signed certificate, add it to "Skip certificate checks" in Sieve.`
+            : `Sieve could not reach ${upstreamUrl.host}: ${err.message}`;
           res.writeHead(502, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
           res.end(body);
         } else res.destroy();
@@ -1028,6 +1047,41 @@ function prefixedStream(socket: net.Socket, first: Buffer): Duplex {
   socket.on('error', (e) => duplex.destroy(e));
   duplex.push(first);
   return duplex;
+}
+
+let caCache: string[] | undefined;
+/**
+ * Node's bundled Mozilla roots plus the OS trust store (macOS Keychain), so servers signed by a
+ * company CA that the Mac trusts also pass. Falls back to Node's default when unavailable.
+ */
+function upstreamCAs(): string[] | undefined {
+  if (caCache !== undefined) return caCache.length ? caCache : undefined;
+  const get = (tls as unknown as { getCACertificates?: (t: string) => string[] }).getCACertificates;
+  try {
+    caCache = get ? [...new Set([...get('default'), ...get('system')])] : [];
+  } catch {
+    caCache = [];
+  }
+  return caCache.length ? caCache : undefined;
+}
+
+const CERT_ERRORS: Record<string, string> = {
+  DEPTH_ZERO_SELF_SIGNED_CERT: 'self-signed certificate',
+  SELF_SIGNED_CERT_IN_CHAIN: 'self-signed certificate in the chain',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'issuer is not trusted',
+  UNABLE_TO_GET_ISSUER_CERT: 'issuer is not trusted',
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'issuer is not trusted',
+  CERT_UNTRUSTED: 'certificate is not trusted',
+  CERT_HAS_EXPIRED: 'certificate has expired',
+  CERT_NOT_YET_VALID: 'certificate is not valid yet',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'certificate is for a different host name',
+  CERT_REVOKED: 'certificate was revoked',
+  INVALID_CA: 'invalid certificate authority',
+};
+
+function certProblem(err: Error): { code: string; text: string } | null {
+  const code = (err as NodeJS.ErrnoException).code ?? '';
+  return CERT_ERRORS[code] ? { code, text: CERT_ERRORS[code] } : null;
 }
 
 export function normalizeIp(ip: string): string {

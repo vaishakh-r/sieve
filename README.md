@@ -163,6 +163,12 @@ Only this Mac can use Sieve without asking. That covers localhost, iOS simulator
 
 Even allowed devices can't use Sieve to reach services on your Mac (`localhost`, `127.0.0.1`, the Mac's own IPs, or link-local addresses). Those requests get a 403.
 
+### Server certificate checks
+
+Sieve checks the real server's TLS certificate before forwarding a decrypted request, the same way your app would without Sieve. It trusts Node's standard root certificates plus your Mac's Keychain, so company CAs work too. If a check fails, Sieve refuses the request. The list shows it with a red **CERT** badge, and the inspector explains why (filter with `is:cert`). This stops someone on the network from intercepting the connection between your Mac and the server unnoticed.
+
+For your own staging servers with self-signed certificates, click **Skip certificate checks for <host>** in the inspector, or list hosts (wildcards ok) under Devices & Setup › Proxy settings. Checks stay on for everything else.
+
 ### Certificate pinning
 
 Apps that pin certificates will fail through any MITM proxy. Add those hosts to **Never decrypt** in Devices & Setup and their traffic is tunnelled untouched. Apple hosts are excluded by default.

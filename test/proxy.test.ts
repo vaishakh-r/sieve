@@ -45,7 +45,8 @@ beforeAll(async () => {
   const leaf = ca.issue('localhost');
   http1 = await startUpstream(handler);
   https1 = await startUpstream(handler, { tls: { cert: leaf.certPem, key: leaf.keyPem } });
-  proxy = new ProxyServer(ca, { sslExclude: [] });
+  // The test upstream uses a certificate Node doesn't trust, so it is listed as a skip-check host.
+  proxy = new ProxyServer(ca, { sslExclude: [], insecureHosts: ['localhost'] });
   proxy.on('flow', (f: Flow) => flows.set(f.id, f));
   proxy.on('flow-update', (f: Flow) => flows.set(f.id, f));
   proxyPort = await proxy.start(0, '127.0.0.1');
@@ -390,6 +391,33 @@ describe('Network throttling', () => {
   it('only throttles listed hosts', async () => {
     proxy.updateSettings({ throttle: { profile: 'offline', downKbps: 0, upKbps: 0, latencyMs: 0, jitterMs: 0, lossPct: 100, hosts: ['*.example.com'] } });
     const r = await viaProxy(proxyPort, `http://127.0.0.1:${http1.port}/x`);
+    expect(r.status).toBe(200);
+  });
+});
+
+describe('Upstream certificate verification', () => {
+  afterAll(() => proxy.updateSettings({ insecureHosts: ['localhost'], verifyUpstream: true }));
+
+  it('refuses servers with untrusted certificates by default and explains why', async () => {
+    proxy.updateSettings({ insecureHosts: [] });
+    const r = await viaProxyTls(proxyPort, ca, `https://localhost:${https1.port}/secret`);
+    expect(r.status).toBe(502);
+    expect(r.body).toMatch(/not valid/);
+    const f = lastFlow();
+    expect(f.state).toBe('error');
+    expect(f.certError).toMatchObject({ host: 'localhost' });
+    expect(f.error).toMatch(/Certificate check failed/);
+  });
+
+  it('allows per-host exceptions with wildcards', async () => {
+    proxy.updateSettings({ insecureHosts: ['*.localhost'] });
+    const r = await viaProxyTls(proxyPort, ca, `https://localhost:${https1.port}/ok`);
+    expect(r.status).toBe(200);
+  });
+
+  it('can be turned off entirely', async () => {
+    proxy.updateSettings({ insecureHosts: [], verifyUpstream: false });
+    const r = await viaProxyTls(proxyPort, ca, `https://localhost:${https1.port}/ok`);
     expect(r.status).toBe(200);
   });
 });

@@ -71,7 +71,7 @@ function flow(p: Partial<Flow>): Flow {
     scheme: 'https', host: 'api.example.com', port: 443, path: '/v1/users', requestHeaders: {}, requestBody: null,
     requestBodyEncoding: 'utf8', requestSize: 0, status: 200, statusText: 'OK', responseHeaders: { 'content-type': 'application/json' },
     responseBody: '{"ok":true}', responseBodyEncoding: 'utf8', responseSize: 2048, contentType: 'application/json', graphql: null,
-    appliedRules: [], mocked: false, error: null, clientAddress: null, ...p,
+    appliedRules: [], mocked: false, error: null, certError: null, clientAddress: null, ...p,
   };
 }
 
